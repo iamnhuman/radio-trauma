@@ -14,7 +14,7 @@ for(const [model,toyota] of [['RadioTrauma',false],['Toyota',true]]) {
     const bytes=readFileSync('assets/'+(toyota?'toyota/':'')+tier+'.bin');
     const mesh=await unpack(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length));
     const {sources,channels}=new BloodFilm(null,toyota);
-    const strands=new Strands(mesh,sources,channels);
+    const strands=new Strands(mesh,sources,channels,toyota);
     const {indices,fixedCount,width,height,data,profiles}=strands;
     assert.equal(height,toyota?31:41);
     assert.equal(profiles.length,height);
@@ -68,8 +68,15 @@ for(const [model,toyota] of [['RadioTrauma',false],['Toyota',true]]) {
       }
     }
     assert.ok(data.every(Number.isFinite));
-    assert.equal(strands.anchors.size,toyota?0:14);
-    assert.equal(strands.hits.size,toyota?0:14);
+    assert.equal(strands.anchors.size,toyota?31:14);
+    assert.equal(strands.hits.size,toyota?21:14);
+    if(toyota) {
+      assert.equal(strands.pins.byteLength,mesh.points.byteLength/4);
+      for(const i of removed) {
+        const x=strands.pins[2*i],y=strands.pins[2*i+1];
+        assert.ok(profiles.some(({root})=>Math.round(root.x*32)===x && Math.round(root.y*32)===y));
+      }
+    }
   });
 }
 

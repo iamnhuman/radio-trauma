@@ -6,6 +6,7 @@ in vec3 point;
 in vec3 normal;
 in vec3 restNormal;
 in vec4 material;
+in float pressure;
 uniform sampler2D uPlate;
 uniform sampler2D uFinish;
 uniform vec3 uPose;
@@ -273,11 +274,16 @@ void main() {
     color=mix(color,filigree,wall*(1.-flesh)*.56);
     if(id==13.) color=mix(color,mix(grain,wine,.42),.44*wall);
     color=mix(color,wine,pendant*(.17+.56*turnAway));
+    // The red fibres flush slightly as the section thickens. Derive the
+    // response from the registered material, sparing fat, blood and chrome.
+    float muscle=smoothstep(.10,.32,color.r-color.g)*smoothstep(.12,.40,color.r);
+    float tension=clamp(pressure*9.,-.1,1.)*muscle*(1.-chrome)*(1.-pendant);
+    color*=1.-vec3(.018,.105,.080)*tension;
     // A very fine local distortion breaks the perfect mathematical line of a
     // strip light. It is bound to object space, including the reverse side.
     vec3 fine=sin(local*vec3(62,54,79)+local.zxy*33.)+
         .44*sin(local.zxy*vec3(169,188,223)+local.yzx*79.);
-    float amplitude=mix(.58,.046,chrome);
+    float amplitude=mix(.58,.046,chrome)*(1.-.09*tension);
     float grainHeight=dot(grain,vec3(.44,.36,.20))-.45;
     float height=mix((coat.r-.5)*(1.-side*.72),grainHeight,transverse)*amplitude*(1.-.78*pendant)/1024.;
     // Sample the texture in rest space, but take its surface gradient on
@@ -297,7 +303,7 @@ void main() {
 
     // Keep the fine glints of the photo. Suppress doubled white spots on
     // bright fibres and on the nearly tangent sides of the sculpture.
-    float moisture=sat(.57*wet+.43*(1.-smoothstep(.212,.315,coat.g)));
+    float moisture=sat(.57*wet+.43*(1.-smoothstep(.212,.315,coat.g))+.09*tension);
     float highlight=smoothstep(.63,.98,plate.b);
     color*=1.-.14*highlight*travel;
     float sheen=tissueSheen(n,eye,moisture,variance);

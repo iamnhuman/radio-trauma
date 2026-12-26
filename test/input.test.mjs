@@ -109,12 +109,17 @@ test('drag, wheel, desktop shortcuts, two touches, double tap and pointer cancel
   assert.equal(targets.toyota['aria-pressed'],'true');
   assert.equal(targets.toyota['aria-label'],'Вернуть RadioTrauma');
   assert.equal(c.dripping,false);
+  assert.equal(c.toyotaPulsing,true);
   window.emit('keydown',{code:'KeyH'});
+  window.emit('keydown',{code:'KeyH',repeat:true});
+  assert.equal(c.toyotaPulsing,false);
   assert.equal(c.horseMoving,true,'Toyota has no horse');
   window.emit('keydown',{code:'KeyT',repeat:true});
   window.emit('keydown',{code:'KeyT'});
   await Promise.resolve();
   assert.equal(swaps,2);
+  assert.equal(c.toyotaPulsing,false,'a model switch keeps each motion setting');
+  assert.equal(c.horseMoving,true);
   assert.equal(targets.toyota['aria-pressed'],'false');
   assert.equal(targets.toyota['aria-label'],'Включить Toyota');
   assert.equal(erased,0);

@@ -22,7 +22,6 @@ const tier=small?'light':'fine';
 const models=new Map();
 let assets, stage, video, handle=0, last=0, sum=0, samples=0;
 let bound=false, lost=false;
-let horseTime=0;
 
 async function switchModel() {
   if(!stage || lost)return;
@@ -49,7 +48,7 @@ function request() {
   if(!handle && !document.hidden && !video?.reviewing && stage && !lost)handle=requestAnimationFrame(frame);
 }
 function paint() {
-  stage.draw(camera.state,camera.dripping?bloodFilm.time:null,assets.scene.toyota?0:horseTime);
+  stage.draw(camera.state,camera.dripping?bloodFilm.time:null,assets.scene.motionTime);
 }
 function frame(time) {
   handle=0;
@@ -61,9 +60,10 @@ function frame(time) {
   last=time;
   const dt=interval?Math.min(.12,interval*.001):1/60;
   if(camera.dripping)bloodFilm.update(dt);
-  const horseMoving=!assets.scene.toyota && camera.horseMoving;
-  if(horseMoving)horseTime+=dt;
-  const moving=camera.step(dt) || horseMoving || camera.dripping || video.active;
+  const {scene}=assets;
+  const animated=scene.toyota?camera.toyotaPulsing:camera.horseMoving;
+  if(animated)scene.motionTime+=dt;
+  const moving=camera.step(dt) || animated || camera.dripping || video.active;
   paint();
   video.tick();
   // On sustained slow devices spend fewer pixels on multisampling. Keep

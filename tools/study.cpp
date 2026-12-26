@@ -100,7 +100,8 @@ struct Motion {
     ifstream input;
     vector<Patch> patches;
     GLuint ball,thread,instances,anchors,pins,coverage,profiles,nBall,nThread,frames,columns,rows;
-    vector<float> rings,offsets;
+    vector<float> rings,offsets,lattice;
+    GLuint pulse=0,fieldWidth=0,fieldHeight=0;
     GLuint geometry(const vector<float>& pos,const vector<uint16_t>& tri,GLuint& pinBuffer){
         GLuint vao,buffers[2];
         glGenVertexArrays(1,&vao);
@@ -123,7 +124,7 @@ struct Motion {
         if(!input.read((char*)values,count*sizeof(T)))throw runtime_error("Motion stream");
     }
     uint32_t value(){uint32_t v;read(&v,1);return v;}
-    explicit Motion(string path):input(path,ios::binary){
+    Motion(string path,bool toyota):input(path,ios::binary){
         vector<float> p(value());
         vector<uint16_t> tri(value());
         vector<uint32_t> faces(value());
@@ -131,6 +132,18 @@ struct Motion {
         vector<float> stalk(value());
         vector<uint16_t> stemFaces(value());
         columns=value();rows=value();
+        if(toyota) {
+            fieldWidth=value();fieldHeight=value();
+            if(fieldWidth<24 || fieldWidth>256 || fieldHeight!=fieldWidth*3/2)
+                throw runtime_error("Invalid control lattice");
+            lattice.resize(fieldWidth*fieldHeight*4);
+            glGenTextures(1,&pulse);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D,pulse);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,fieldWidth,fieldHeight,0,GL_RGBA,GL_FLOAT,nullptr);
+        }
         offsets.resize(rows*4);
         rings.resize(rows*columns*4);
         read(p.data(),p.size());read(tri.data(),tri.size());
@@ -162,6 +175,14 @@ struct Motion {
         for(int i=3;i<=5;i++){glEnableVertexAttribArray(i);glVertexAttribDivisor(i,1);}
     }
     void pose(GLuint model) {
+        if(pulse){
+            read(lattice.data(),lattice.size());
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D,pulse);
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,fieldWidth,fieldHeight,GL_RGBA,GL_FLOAT,lattice.data());
+            glUniform1i(glGetUniformLocation(model,"uPulse"),4);
+            return;
+        }
         float v[42*4];read(v,42*4);
         glUniform4fv(glGetUniformLocation(model,"uHorse[0]"),42,v);
     }
@@ -267,15 +288,13 @@ int main(int argc,char**argv){
     unique_ptr<Motion> motion;
     bool fixed=argc>meshArg+2 && string(argv[meshArg+2])=="static";
     if(!fixed && prepared) {
-        if(!toyota){
-            const size_t at=20+head[1]*16+head[2]*4;
-            if(head[4]!=4*head[1] || at+head[4]!=raw.size())throw runtime_error("Missing skin");
-            GLuint skin;glGenBuffers(1,&skin);glBindBuffer(GL_ARRAY_BUFFER,skin);
-            glBufferData(GL_ARRAY_BUFFER,head[4],raw.data()+at,GL_STATIC_DRAW);
-            glVertexAttribPointer(7,4,GL_UNSIGNED_BYTE,GL_FALSE,0,0);
-            glEnableVertexAttribArray(7);
-        }
-        motion=make_unique<Motion>(".work/"+tier+".motion");
+        const size_t at=20+head[1]*16+head[2]*4;
+        if(head[4]!=4*head[1] || at+head[4]!=raw.size())throw runtime_error("Missing skin");
+        GLuint skin;glGenBuffers(1,&skin);glBindBuffer(GL_ARRAY_BUFFER,skin);
+        glBufferData(GL_ARRAY_BUFFER,head[4],raw.data()+at,GL_STATIC_DRAW);
+        glVertexAttribPointer(7,toyota?2:4,toyota?GL_SHORT:GL_UNSIGNED_BYTE,GL_FALSE,0,0);
+        glEnableVertexAttribArray(7);
+        motion=make_unique<Motion>(".work/"+tier+".motion",toyota);
         glUniform1i(glGetUniformLocation(model,"uStrands"),6);
     }
     auto draw=[&](){

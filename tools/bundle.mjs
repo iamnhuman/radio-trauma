@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const text=path=>fs.readFileSync(path,'utf8');
 const embed=(path,type)=>'data:'+type+';base64,'+fs.readFileSync(path).toString('base64');
-const files=['vendor/meshopt_decoder','geometry','camera','outlets','toyota','drops','horse','strands','stains','stage','record','controls','app'];
+const files=['vendor/meshopt_decoder','geometry','camera','outlets','toyota','drops','horse','pulse','strands','stains','stage','record','controls','app'];
 const modules=files.map(name=>text('src/'+name+'.mjs')
   .replace(/^import .*;$/gm,'')
   .replace(/^export \{.*;$/gm,'')

@@ -173,7 +173,11 @@ export function bindControls(camera,redraw,video,clearFilm,switchModel) {
       case 'Space': if(!e.repeat)togglePlay(); break;
       case 'KeyC': if(!e.repeat)toggleFinish(); break;
       case 'KeyD': if(!e.repeat)toggleDrops(); break;
-      case 'KeyH': if(!e.repeat && canvas.dataset.model!=='toyota')camera.horseMoving=!camera.horseMoving; break;
+      case 'KeyH':
+        if(e.repeat)break;
+        if(canvas.dataset.model==='toyota')camera.toyotaPulsing=!camera.toyotaPulsing;
+        else camera.horseMoving=!camera.horseMoving;
+        break;
       case 'KeyT': if(!e.repeat)toggleModel(); break;
       case 'KeyX': if(!e.repeat)erase(); break;
       case 'KeyR': if(!e.repeat)video.toggle(); break;

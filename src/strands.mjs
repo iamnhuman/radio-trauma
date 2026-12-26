@@ -1,4 +1,5 @@
 import {horseAnchor} from './horse.mjs';
+import {pulseAnchor} from './pulse.mjs';
 import {dropMesh} from './drops.mjs';
 
 // Rows from the buried cap to the neck, then a second set around the bulb.
@@ -33,7 +34,7 @@ export function strandMesh(sides=18) {
 
 // Identify the original swept solids by their exact free poles. This leaves
 // bridges and occluded strands alone, including ones on the same letter.
-function partition(mesh,sources) {
+function partition(mesh,sources,toyota) {
   const p=new Int16Array(mesh.points.buffer), f=new Uint32Array(mesh.faces.buffer);
   const parent=new Int32Array(p.length/8).fill(-1);
   const root=i=>{
@@ -76,7 +77,17 @@ function partition(mesh,sources) {
     indices[j+2]=c;
   }
   const profiles=groups.map((g,i)=>section(p,g,sources[i],mesh.points[2*g[0]+14]));
-  return {indices,fixedCount,profiles};
+  // With drips switched off, the original pendants are part of the mesh.
+  // Sample the motion at their roots so they keep hanging vertically.
+  const pins=toyota?new Int16Array(p.length/4):null;
+  if(pins)for(const [i,g] of groups.entries()) {
+    const {x,y}=profiles[i].root;
+    for(const v of g) {
+      pins[v/4]=Math.round(x*32);
+      pins[v/4+1]=Math.round(y*32);
+    }
+  }
+  return {indices,fixedCount,profiles,pins};
 }
 
 // Horizontal cuts through the actual triangles work on both decimated meshes.
@@ -115,26 +126,28 @@ function section(p,triangles,s,part) {
     row.pull=q*q*(2-q);
     row.tip=ramp((t-.77)/.23);
   }
-  return {rows,length,waist,part};
+  return {rows,length,waist,part,root:rows[6]};
 }
 
 export class Strands {
-  constructor(mesh,sources,channels=[]) {
-    Object.assign(this,partition(mesh,sources));
+  constructor(mesh,sources,channels=[],toyota=false) {
+    Object.assign(this,partition(mesh,sources,toyota));
     this.width=shaft+bulbRows+1;
     this.height=sources.length;
     this.data=new Float32Array(this.height*this.width*4);
-    // The lower cast is articulated. Its hanging liquid inherits the motion
-    // of the attachment, while impacts follow the receiving triangle.
+    // The hanging liquid inherits the motion of the attachment, while
+    // impacts follow the receiving triangle, even on a different part.
     this.anchors=new Map();
     this.offsets=new Float32Array(this.height*4);
     this.launch=new Map();
     this.impact=new Float32Array(4);
-    for(const [i,{rows,part}] of this.profiles.entries())if(part>=14) {
-      const {x,y,z}=rows[6];
-      this.anchors.set(i,horseAnchor(part,x,y,z));
+    const moving=part=>toyota || part>=14;
+    const attach=(part,x,y,z)=>toyota?pulseAnchor(x,y,z,part):horseAnchor(part,x,y,z);
+    for(const [i,{root,part}] of this.profiles.entries())if(moving(part)) {
+      this.anchors.set(i,attach(part,root.x,root.y,root.z));
     }
-    this.hits=new Map(channels.filter(c=>c.part>=14).map(c=>[c.source.id,horseAnchor(c.part,c.path[0],c.path[1],c.path[2])]));
+    this.hits=new Map(channels.filter(c=>moving(c.part)).map(c=>
+      [c.source.id,attach(c.part,c.path[0],c.path[1],c.path[2])]));
   }
 
   track(drops,s,first,last) {
@@ -143,7 +156,7 @@ export class Strands {
     const impact=hit?.(this.pose,this.impact);
     for(let i=first;i<drops.count;i++) {
       const travel=s.y-drops.data[i*10+1]-last.start;
-      const weight=hit?ramp(travel/Math.max(1,s.gap-last.r-last.start)):0;
+      const weight=Number.isFinite(s.gap)?ramp(travel/Math.max(1,s.gap-last.r-last.start)):0;
       for(let j=0;j<3;j++) {
         drops.anchors[4*i+j]=blend(source?.offset[j]??0,impact?.[j]??0,weight);
       }

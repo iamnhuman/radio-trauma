@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {pulseSize,pulseHeight} from '../src/pulse.mjs';
 
 class Control extends EventTarget {
   dataset={};
@@ -21,11 +22,11 @@ test('offline startup, on-demand Toyota, paused blood, repeated switches and con
   const code=page.split('<script type="module">')[1].split('</script>')[0];
   const fields=Object.fromEntries([...page.matchAll(/ id="([\w-]+)"/g)].map(m=>[m[1],new Control()]));
   fields.aspect.value='auto';
-  const names=[],errors=[],passes=[],requests=[],poses=[],skinBindings=[];
+  const names=[],errors=[],passes=[],requests=[],poses=[],pulses=[],skinBindings=[];
   const uniforms=new Map();
-  let pending, allocated=0;
+  let pending, unit, allocated=0;
   const gl=new Proxy({
-    canvas:fields.scene,TEXTURE0:0,TEXTURE1:1,TEXTURE2:2,TEXTURE6:6,
+    canvas:fields.scene,TEXTURE0:0,TEXTURE1:1,TEXTURE2:2,TEXTURE4:4,TEXTURE6:6,
     getExtension:()=>null,getParameter:()=>8192,getInternalformatParameter:()=>[4],
     getShaderParameter:()=>true,getProgramParameter:()=>true,
     checkFramebufferStatus:()=>gl.FRAMEBUFFER_COMPLETE,
@@ -42,9 +43,15 @@ test('offline startup, on-demand Toyota, paused blood, repeated switches and con
       if(uniforms.get('uThread'))names.push(count);
     },
     createTexture:()=>++allocated,
+    activeTexture:value=>{unit=value;},
     texSubImage2D:(_,level,x,y,width,height,format,type,data)=>{
       assert.equal(data.length,width*height*4);
       assert.ok(data.every(Number.isFinite));
+      if(unit===gl.TEXTURE4) {
+        assert.equal(width,pulseSize);
+        assert.equal(height,pulseHeight);
+        pulses.push(data.slice());
+      }
     }
   },{get:(obj,key)=>obj[key]??(/^[A-Z]/.test(key)?key:()=>({}))});
   fields.scene.getContext=()=>gl;
@@ -118,17 +125,34 @@ test('offline startup, on-demand Toyota, paused blood, repeated switches and con
   assert.equal(fields.scene.dataset.model,'toyota');
   assert.equal(fields.drips['aria-pressed'],'false');
   assert.equal(uniforms.get('uToyota'),1);
+  assert.equal(uniforms.get('uPulse'),4);
   assert.equal(poses.length,poseCount);
-  assert.equal(skinBindings.length,1);
+  assert.deepEqual(skinBindings[1],[2,gl.SHORT,false,0,0]);
   assert.equal(names.length,previous);
+  const resting=pulses.at(-1), angle=uniforms.get('uPose').slice();
+  for(let i=0;i<12;i++)step();
+  assert.deepEqual(uniforms.get('uPose'),angle);
+  assert.notDeepEqual(pulses.at(-1),resting,'Toyota beats with both drips and camera off');
+  const beat=pulses.at(-1);
+  const start=pulseSize*pulseSize*4;
+  assert.notDeepEqual(beat.subarray(start),resting.subarray(start),'letters move during a stationary shot');
+  key('KeyH');
+  step();
+  assert.deepEqual(pulses.at(-1),beat);
+  assert.equal(pending,null,'pausing the last animation stops scheduling frames');
   const staticCount=passes.at(-1), textures=allocated;
   fields.drips.click();
   step();
+  assert.deepEqual(pulses.at(-1),beat,'blood does not drive the heartbeat');
   assert.ok(passes.at(-1)<staticCount);
   assert.equal(names.at(-1),31);
+  key('KeyH');
+  step();
+  assert.notDeepEqual(pulses.at(-1),beat);
   for(let i=0;i<4;i++) {
     await swap();
     assert.equal(names.at(-1),i%2?31:41);
+    assert.equal(uniforms.get('uPulse'),i%2?4:0);
     assert.equal(fields.toyota['aria-pressed'],String(!!(i%2)));
   }
   assert.equal(requests.length,6);

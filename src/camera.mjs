@@ -62,6 +62,7 @@ export class Camera {
     this.playing=!reduced;
     this.dripping=true;
     this.horseMoving=true;
+    this.toyotaPulsing=true;
     this.elapsed=0;
     this.vx=0;
     this.vy=0;
