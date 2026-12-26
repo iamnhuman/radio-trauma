@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#030304">
+  <title>RadioTrauma</title>
+  <meta name="description" content="Хром, шипы и капли крови. Вращай 3D-скульптуру RadioTrauma, меняй материал и записывай видео.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:site_name" content="RadioTrauma">
+  <meta property="og:title" content="RadioTrauma">
+  <meta property="og:description" content="Хром, шипы и капли крови. Вращай 3D-скульптуру RadioTrauma, меняй материал и записывай видео.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/iamnhuman/radio-trauma/main/assets/radiotrauma-preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Объёмный логотип RadioTrauma с хромированными шипами и каплями крови на чёрном фоне.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="RadioTrauma">
+  <meta name="twitter:description" content="Хром, шипы и капли крови. Вращай 3D-скульптуру RadioTrauma, меняй материал и записывай видео.">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/iamnhuman/radio-trauma/main/assets/radiotrauma-preview.jpg">
+  <meta name="twitter:image:alt" content="Объёмный логотип RadioTrauma с хромированными шипами и каплями крови на чёрном фоне.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23c5c1be' d='M1 4Q16 11 31 4L23 13Q17 6 16 31Q15 6 9 13Z'/%3E%3C/svg%3E">
+  <script id="disk">if(location.protocol==='file:')location.replace(new URL('RadioTrauma.html',location.href))</script>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <main id="viewer">
+    <img id="plate" src="photo_2026-12-26_15-15-06.jpg" width="2048" height="2048"
+         alt="RadioTrauma. Шипастая надпись из хрома и органическая фигура на чёрном фоне."
+         draggable="false" fetchpriority="high">
+    <canvas id="scene" tabindex="0" aria-label="Объёмная композиция RadioTrauma" aria-describedby="guide"></canvas>
+    <p class="reader" id="guide">Потяните, чтобы повернуть. Колесо или два пальца меняют масштаб.
+      Двойное нажатие приближает деталь. Для перемещения используйте два пальца или Shift и мышь.
+      Стрелки поворачивают, плюс и минус меняют масштаб. Пробел управляет движением камеры,
+      C меняет материал, D включает и выключает капли, 0 возвращает исходный вид.
+      X стирает следы крови.
+      R начинает или завершает запись видео без звука.</p>
+    <nav id="controls" aria-label="Управление моделью" hidden>
+      <button id="finish" aria-label="Хром" aria-pressed="false" aria-keyshortcuts="C" data-label="Хром">
+        <span class="sphere"></span>
+      </button>
+      <button id="drips" aria-label="Выключить капли" aria-pressed="true" aria-keyshortcuts="D" data-label="Выключить капли">
+        <svg viewBox="0 0 24 24"><path d="M12 2C10.4 5.7 5.35 10.9 5.35 14.7a6.65 6.65 0 1 0 13.3 0C18.65 10.9 13.6 5.7 12 2Z"/>
+          <path d="M8.8 14.65a3.4 3.4 0 0 0 2.35 3.3" stroke-width="1.55"/></svg>
+      </button>
+      <button id="erase" aria-label="Стереть следы крови" aria-keyshortcuts="X" data-label="Стереть следы крови">
+        <svg viewBox="0 0 24 24"><path d="M7.4 19.7 3 15.3a1.6 1.6 0 0 1 0-2.3l10-10a1.6 1.6 0 0 1 2.3 0l5.5 5.5a1.6 1.6 0 0 1 0 2.3l-9 8.9ZM7.5 8.5l7.8 7.8M11.5 19.7H21"/></svg>
+      </button>
+      <label id="framing" data-label="Формат кадра">
+        <select id="aspect" aria-label="Формат кадра">
+          <option value="auto">Как в окне</option>
+          <option value="1:1">Квадрат 1:1</option>
+          <option value="9:16">Вертикально 9:16</option>
+          <option value="16:9">Горизонтально 16:9</option>
+        </select>
+        <span id="ratio" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="1.8"/>
+          <path d="M8 5.5v13M16 5.5v13" opacity=".57" stroke-width="1.3"/></svg>
+      </label>
+      <button id="record" aria-label="Записать видео" aria-pressed="false" aria-keyshortcuts="R" data-label="Записать видео">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>
+        <span></span>
+      </button>
+      <button id="play" aria-label="Остановить камеру" aria-keyshortcuts="Space" data-label="Остановить камеру">
+        <svg viewBox="0 0 24 24" class="pause-icon"><path d="M8.2 5.25v13.5m7.6-13.5v13.5" stroke-width="2.85"/></svg>
+        <svg viewBox="0 0 24 24" class="play-icon"><path d="M6.75 4.5 19 12 6.75 19.5Z" fill="currentColor"/></svg>
+      </button>
+      <button id="reset" aria-label="Исходный ракурс" aria-keyshortcuts="0" data-label="Исходный ракурс">
+        <svg viewBox="0 0 24 24"><path d="M4 4.5V10h5.5M4 10a8.25 8.25 0 1 1 .75 5.9"/></svg>
+      </button>
+      <button id="screen" aria-label="На весь экран" aria-keyshortcuts="F" data-label="На весь экран" hidden>
+        <svg viewBox="0 0 24 24" class="enter-icon"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+        <svg viewBox="0 0 24 24" class="exit-icon"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/></svg>
+      </button>
+    </nav>
+    <button id="timer" aria-label="Остановить запись" hidden>00:00</button>
+    <div id="notice" role="status" hidden></div>
+    <dialog id="review" aria-label="Просмотр записи">
+      <video id="clip" controls playsinline muted loop aria-label="Записанная сцена"></video>
+      <div id="actions">
+        <span id="info"></span>
+        <a id="save" download>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          <span id="save-label">Сохранить видео</span>
+        </a>
+        <button id="close" aria-label="Закрыть просмотр" data-label="Закрыть просмотр">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
+        </button>
+      </div>
+    </dialog>
+    <div id="message" role="status" aria-live="polite" class="loading">Загружаю 3D</div>
+    <noscript>Для вращения модели нужен JavaScript.</noscript>
+  </main>
+  <script type="module" src="src/app.mjs"></script>
+</body>
+</html>
