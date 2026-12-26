@@ -79,7 +79,10 @@ button svg,#framing svg,#save svg {
   filter: drop-shadow(0 1px 3px #000c);
 }
 #finish { opacity: .88; }
-#erase { margin-right: auto; }
+#toyota { margin-right: auto; }
+#toyota svg { width: 28px; height: 24px; stroke-width: 2; }
+#toyota[aria-pressed=true] { opacity: 1; background: #ffffff16; }
+#toyota[aria-busy=true] { opacity: .42; cursor: progress; }
 #drips[aria-pressed=true] svg path:first-child { fill: #7b191b; }
 #framing select {
   appearance: none;
@@ -227,7 +230,8 @@ button:focus-visible::after { opacity: 1; }
   #save { padding: 11px 13px; }
   #info { font-size: 12px; max-width: 88px; }
   #close { flex: 0 0 38px; }
-  #framing, #controls button { width: min(11.1vw,46px); }
+  #framing, #controls button { width: min(10vw,46px); min-width: 0; }
+  #toyota svg { width: min(7.5vw,28px); }
   #framing::after { left: -10px; }
 }
 #message.loading { animation: reveal .26s .45s both; }

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const text=path=>fs.readFileSync(path,'utf8');
 const embed=(path,type)=>'data:'+type+';base64,'+fs.readFileSync(path).toString('base64');
-const files=['vendor/meshopt_decoder','geometry','camera','outlets','drops','stains','stage','record','controls','app'];
+const files=['vendor/meshopt_decoder','geometry','camera','outlets','toyota','drops','horse','strands','stains','stage','record','controls','app'];
 const modules=files.map(name=>text('src/'+name+'.mjs')
   .replace(/^import .*;$/gm,'')
   .replace(/^export \{.*;$/gm,'')
@@ -15,6 +15,10 @@ const resources={
   'assets/fine.bin':embed('assets/fine.bin','application/octet-stream'),
   'assets/light.bin':embed('assets/light.bin','application/octet-stream'),
   'assets/finish.png':embed('assets/finish.png','image/png'),
+  'assets/toyota/fine.bin':embed('assets/toyota/fine.bin','application/octet-stream'),
+  'assets/toyota/light.bin':embed('assets/toyota/light.bin','application/octet-stream'),
+  'assets/toyota/plate.png':embed('assets/toyota/plate.png','image/png'),
+  'assets/toyota/finish.png':embed('assets/toyota/finish.png','image/png'),
 };
 for (const shader of ['sculpture.vert','sculpture.frag','film.vert','film.frag']) {
   const name='src/'+shader;

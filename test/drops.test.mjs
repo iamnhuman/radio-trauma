@@ -71,12 +71,11 @@ test('drop clock is repeatable and independent of frame rate',()=>{
   assert.deepEqual(sample(field,.39),first);
 });
 
-test('central drop stretches, separates, accelerates, splays against the body and dissipates',()=>{
+test('only detached drops enter free flight, accelerate and splay against the body',()=>{
   const d=new Drops();
   const read=t=>sample(d,t).find(([x,y,z,r])=>Math.abs(x-3.5)<2 && Math.abs(z-164.5)<8 && r>4);
-  const early=read(.08), late=read(.34);
-  assert.ok(early[5]<late[5] && late[6]>.95);
-  assert.ok(Math.abs(early[1]+early[4]+early[5]-(late[1]+late[4]+late[5]))<.01);
+  assert.equal(read(.08),undefined);
+  assert.equal(read(.34),undefined);
   const a=read(.5),b=read(.6),c=read(.7);
   assert.ok(a[1]>b[1] && b[1]>c[1]);
   assert.ok(Math.abs((a[1]-2*b[1]+c[1])/.01+1760)<.01);

@@ -92,7 +92,7 @@ export function bindVideo(canvas,viewer,resize,redraw) {
   const get=id=>document.getElementById(id);
   const record=get('record'), aspect=get('aspect'), timer=get('timer');
   const dialog=get('review'), clip=get('clip'), save=get('save'), notice=get('notice');
-  let take=null, fixed=null, ending=false, url, hideNotice;
+  let take=null, fixed=null, ending=false, url, hideNotice, subject;
 
   function layout() {
     const w=viewer.clientWidth, h=viewer.clientHeight;
@@ -148,7 +148,7 @@ export function bindVideo(canvas,viewer,resize,redraw) {
     url=URL.createObjectURL(blob);
     const stamp=new Date().toISOString().slice(0,19).replace(/[T:]/g,'-');
     clip.src=save.href=url;
-    save.download='RadioTrauma-'+stamp+'.'+ext;
+    save.download=subject+'-'+stamp+'.'+ext;
     get('save-label').textContent='Сохранить '+ext.toUpperCase();
     get('info').textContent=(error?'Запись прервана · ':'')+durationLabel(ms)+' · '+width+' × '+height;
     dialog.showModal();
@@ -165,6 +165,7 @@ export function bindVideo(canvas,viewer,resize,redraw) {
     if(take)return stop();
     notice.hidden=true;
     fixed=movieSize(viewer.clientWidth,viewer.clientHeight,aspect.value);
+    subject=canvas.dataset?.model==='toyota'?'Toyota':'RadioTrauma';
     try {
       layout(); // Lock and paint the first full resolution frame before capture.
       take=recordCanvas(canvas,complete);
@@ -186,5 +187,5 @@ export function bindVideo(canvas,viewer,resize,redraw) {
   });
   get('close').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('close',cleanup);
-  return {toggle,stop,tick,layout,get active(){return !!take;},get reviewing(){return dialog.open;}};
+  return {toggle,stop,tick,layout,warn,get active(){return !!take;},get reviewing(){return dialog.open;}};
 }

@@ -1,6 +1,8 @@
+import {horsePose,horseSkin} from './horse.mjs';
 import {viewFor} from './camera.mjs';
 import {unpack} from './geometry.mjs';
 import {Drops,dropMesh} from './drops.mjs';
+import {Strands,strandMesh} from './strands.mjs';
 import {stainPatches} from './stains.mjs';
 
 // The standalone edition supplies local data URLs here.
@@ -20,15 +22,23 @@ async function loadTexture(url) {
   return image;
 }
 
-export async function loadAssets(tier, plate) {
-  const [mesh, finish, modelVS, modelFS, filmVS, filmFS] = await Promise.all([
-    fetchAsset('assets/'+tier+'.bin',true).then(unpack),
-    loadTexture('assets/finish.png'),
-    fetchAsset('src/sculpture.vert'), fetchAsset('src/sculpture.frag'),
-    fetchAsset('src/film.vert'), fetchAsset('src/film.frag'),
-    plate.decode()
+export async function loadModel(tier,original) {
+  const toyota=!original, folder=toyota?'assets/toyota/':'assets/';
+  const [mesh,finish,plate]=await Promise.all([
+    fetchAsset(folder+tier+'.bin',true).then(unpack),
+    loadTexture(folder+'finish.png'),
+    original?original.decode().then(()=>original):loadTexture(folder+'plate.png')
   ]);
-  return {mesh, plate, finish, modelVS, modelFS, filmVS, filmFS};
+  return {mesh,plate,finish,toyota};
+}
+
+export async function loadAssets(tier,plate) {
+  const [scene,modelVS,modelFS,filmVS,filmFS]=await Promise.all([
+    loadModel(tier,plate),
+    fetchAsset('src/sculpture.vert'), fetchAsset('src/sculpture.frag'),
+    fetchAsset('src/film.vert'), fetchAsset('src/film.frag')
+  ]);
+  return {scene,modelVS,modelFS,filmVS,filmFS};
 }
 
 function program(gl, vs, fs, names) {
@@ -126,12 +136,8 @@ export function outputSize(width,height,dpr,small,maxSize,quality=1) {
   return [Math.max(1,Math.round(width*ratio)),Math.max(1,Math.round(height*ratio))];
 }
 
-// The entire liquid batch shares the cast's framebuffer, depth and lights.
-// Only the short list of instance transforms changes between frames.
-function liquidBatch(gl,small,sources) {
-  const drops=new Drops(sources);
-  const {positions,indices}=small?dropMesh(16,18):dropMesh();
-  const vao=gl.createVertexArray(), instances=gl.createBuffer();
+function liquidGeometry(gl,{positions,indices},anchors,moving=false) {
+  const vao=gl.createVertexArray();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,positions,gl.STATIC_DRAW);
@@ -139,6 +145,36 @@ function liquidBatch(gl,small,sources) {
   gl.enableVertexAttribArray(0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+  const attachment=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,attachment);
+  gl.bufferData(gl.ARRAY_BUFFER,anchors,moving?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
+  gl.vertexAttribPointer(6,4,gl.FLOAT,false,0,0);
+  gl.enableVertexAttribArray(6);
+  gl.vertexAttribDivisor(6,1);
+  return count=>{
+    gl.bindVertexArray(vao);
+    if(moving) {
+      gl.bindBuffer(gl.ARRAY_BUFFER,attachment);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,anchors,0,count*4);
+    }
+    gl.drawElementsInstanced(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0,count);
+  };
+}
+
+// Two instanced draws share the sculpture's depth buffer and studio lights.
+// A small RGBA32F table holds the centre and radius of every moving ring.
+function liquidBatch(gl,model,small,sources,strands) {
+  const drops=new Drops(sources);
+  const moving=strands.anchors.size>0;
+  const threads=liquidGeometry(gl,strandMesh(small?12:18),strands.offsets,moving);
+  const profiles=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE6);
+  gl.bindTexture(gl.TEXTURE_2D,profiles);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,strands.width,strands.height);
+  const beads=liquidGeometry(gl,small?dropMesh(16,18):dropMesh(),drops.anchors,moving || strands.hits.size>0);
+  const instances=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,instances);
   gl.bufferData(gl.ARRAY_BUFFER,drops.data.byteLength,gl.DYNAMIC_DRAW);
   for(const [location,size,offset] of [[3,3,0],[4,4,12],[5,3,28]]) {
@@ -147,13 +183,19 @@ function liquidBatch(gl,small,sources) {
     gl.vertexAttribDivisor(location,1);
   }
   gl.bindVertexArray(null);
-  return time=>{
-    const count=drops.sample(time);
+  return (time,pose)=>{
+    strands.pose=pose;
+    const count=drops.sample(time,strands);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D,profiles);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,strands.width,strands.height,gl.RGBA,gl.FLOAT,strands.data);
+    gl.uniform1i(model.uThread,1);
+    threads(strands.height);
+    gl.uniform1i(model.uThread,0);
     if(!count)return;
-    gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,instances);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,drops.data,0,count*10);
-    gl.drawElementsInstanced(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0,count);
+    beads(count);
   };
 }
 
@@ -192,32 +234,17 @@ export class Stage {
     this.gl=gl;
     this.canvas=gl.canvas;
     this.small=small;
-    this.mesh=assets.mesh;
+    this.scenes=new Map();
     this.model=program(gl,assets.modelVS,assets.modelFS,['uView','uPose','uPlate','uFinish','uDrops',
-      'uSamples','uPath[0]','uInk']);
+      'uSamples','uPath[0]','uInk','uStrands','uThread','uToyota','uHorse[0]']);
     this.film=program(gl,assets.filmVS,assets.filmFS,['uScene','uRadius']);
     gl.useProgram(this.model.object);
-    texture(gl,0,assets.plate);
-    texture(gl,1,assets.finish);
     gl.uniform1i(this.model.uPlate,0);
     gl.uniform1i(this.model.uFinish,1);
+    gl.uniform1i(this.model.uStrands,6);
     gl.useProgram(this.film.object);
     gl.uniform1i(this.film.uScene,2);
-
-    this.vao=gl.createVertexArray();
-    gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER,this.mesh.points,gl.STATIC_DRAW);
-    const baseIndices=gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,baseIndices);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.mesh.faces,gl.STATIC_DRAW);
-    gl.vertexAttribPointer(0,3,gl.SHORT,false,16,0);
-    gl.vertexAttribPointer(1,3,gl.SHORT,true,16,6);
-    gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,16,12);
-    for(let i=0;i<3;i++)gl.enableVertexAttribArray(i);
-    this.drawStains=stainBatch(gl,this.model,this.mesh,bloodFilm,baseIndices);
-    gl.bindVertexArray(null);
-    this.drawLiquid=liquidBatch(gl,small,bloodFilm.sources);
+    this.setModel(assets.scene,bloodFilm);
 
     const counts=format=>gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
     const depth=counts(gl.DEPTH_COMPONENT24);
@@ -225,6 +252,45 @@ export class Stage {
     this.maxSize=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE));
     gl.clearColor(3/255,3/255,4/255,0);
     this.resize();
+  }
+
+  prepare(scene,bloodFilm) {
+    const {gl,model,small}=this, {mesh}=scene;
+    const strands=new Strands(mesh,bloodFilm.sources,bloodFilm.channels);
+    const vao=gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,mesh.points,gl.STATIC_DRAW);
+    const baseIndices=gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,baseIndices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,strands.indices,gl.STATIC_DRAW);
+    strands.indices=null;
+    gl.vertexAttribPointer(0,3,gl.SHORT,false,16,0);
+    gl.vertexAttribPointer(1,3,gl.SHORT,true,16,6);
+    gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,16,12);
+    for(let i=0;i<3;i++)gl.enableVertexAttribArray(i);
+    if(!scene.toyota) {
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,horseSkin(mesh),gl.STATIC_DRAW);
+      gl.vertexAttribPointer(7,4,gl.UNSIGNED_BYTE,false,0,0);
+      gl.enableVertexAttribArray(7);
+    }
+    const drawStains=stainBatch(gl,model,mesh,bloodFilm,baseIndices);
+    const drawLiquid=liquidBatch(gl,model,small,bloodFilm.sources,strands);
+    return {mesh,vao,drawStains,drawLiquid,toyota:scene.toyota,fixedCount:strands.fixedCount,
+      plate:texture(gl,0,scene.plate),finish:texture(gl,1,scene.finish)};
+  }
+
+  setModel(scene,bloodFilm) {
+    const {gl,model,scenes}=this;
+    if(!scenes.has(scene))scenes.set(scene,this.prepare(scene,bloodFilm));
+    this.current=scenes.get(scene);
+    gl.useProgram(model.object);
+    gl.uniform1i(model.uToyota,scene.toyota?1:0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D,this.current.plate);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,this.current.finish);
   }
 
   resize(quality=this.quality || 1,recordSize=null) {
@@ -240,23 +306,26 @@ export class Stage {
     gl.viewport(0,0,w,h);
   }
 
-  draw(state,time=null) {
+  draw(state,time=null,horseTime=0) {
     const {gl,target,model,film}=this;
     const {width,height}=target;
+    const {mesh,vao,drawStains,drawLiquid,fixedCount}=this.current;
     gl.bindFramebuffer(gl.FRAMEBUFFER,target.fbo);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.CULL_FACE);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(model.object);
-    gl.uniform4fv(model.uView,viewFor(this.mesh.envelope,state,width,height));
-    gl.uniform4f(model.uPose,state.yaw,state.pitch,state.light,state.chrome);
+    gl.uniform4fv(model.uView,viewFor(mesh.envelope,state,width,height));
+    gl.uniform3f(model.uPose,state.yaw,state.pitch,state.chrome);
+    const pose=this.current.toyota?null:horsePose(horseTime);
+    if(pose)gl.uniform4fv(model['uHorse[0]'],pose);
     gl.uniform1i(model.uDrops,0);
-    gl.bindVertexArray(this.vao);
-    gl.drawElements(gl.TRIANGLES,this.mesh.indices,gl.UNSIGNED_INT,0);
-    this.drawStains();
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.TRIANGLES,time===null?mesh.indices:fixedCount,gl.UNSIGNED_INT,0);
+    drawStains();
     if(time!==null) {
       gl.uniform1i(model.uDrops,1);
-      this.drawLiquid(time);
+      drawLiquid(time,pose);
     }
     gl.bindVertexArray(null);
     target.resolve();

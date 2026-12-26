@@ -11,6 +11,8 @@ const paths=new Set([
   '/index.html', '/'+source, '/src/style.css', '/src/app.mjs', '/src/controls.mjs',
   '/src/camera.mjs','/src/stage.mjs','/src/geometry.mjs','/src/vendor/meshopt_decoder.mjs',
   '/src/outlets.mjs','/src/drops.mjs','/src/record.mjs',
+  '/src/toyota.mjs','/src/strands.mjs','/src/horse.mjs','/assets/toyota/plate.png','/assets/toyota/finish.png',
+  '/assets/toyota/fine.bin','/assets/toyota/light.bin','/Toyota.glb',
   '/src/stains.mjs','/assets/radiotrauma-preview.jpg',
   '/src/vendor/meshoptimizer-LICENSE.md', '/src/film.vert', '/src/film.frag',
   '/src/sculpture.vert','/src/sculpture.frag','/assets/fine.bin','/assets/light.bin',

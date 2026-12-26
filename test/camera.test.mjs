@@ -12,7 +12,8 @@ function settle(camera) {
 
 test('motion starts at the photograph, can pause and does not creep when stopped',()=>{
   const c=new Camera();
-  assert.deepEqual(c.state,{yaw:0,pitch:0,x:0,y:0,zoom:1,chrome:0,light:0});
+  assert.equal(c.dripping,true);
+  assert.deepEqual(c.state,{yaw:0,pitch:0,x:0,y:0,zoom:1,chrome:0});
   for(let i=0;i<720;i++)c.step(1/60);
   assert.ok(Math.abs(c.state.yaw)>.2);
   c.play(false);
@@ -36,7 +37,7 @@ test('manual drag respects tilt limits, damping and shortest route home',()=>{
   c.home();
   assert.ok(Math.abs(c.state.yaw)<=Math.PI);
   settle(c);
-  assert.deepEqual(c.state,{yaw:0,pitch:0,x:0,y:0,zoom:1,chrome:1,light:0});
+  assert.deepEqual(c.state,{yaw:0,pitch:0,x:0,y:0,zoom:1,chrome:1});
 });
 
 test('wheel and pinch anchor the indicated point and double tap centres it',()=>{
@@ -90,6 +91,7 @@ test('a close-up stays anchored to the front surface on a complete turn',()=>{
 
 test('reduced motion still allows immediate material and camera changes',()=>{
   const c=new Camera(true);
+  assert.equal(c.dripping,true);
   assert.equal(c.playing,false);
   c.rotate(.5,-.3);
   c.momentum(2,1);

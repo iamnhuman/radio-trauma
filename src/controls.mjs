@@ -4,10 +4,10 @@ const label=(button,text)=>{
   button.setAttribute('aria-label',text);
 };
 
-export function bindControls(camera,redraw,video,clearFilm) {
+export function bindControls(camera,redraw,video,clearFilm,switchModel) {
   const canvas=select('scene'), viewer=select('viewer');
   const finish=select('finish'), play=select('play'), reset=select('reset'), screen=select('screen');
-  const drips=select('drips');
+  const drips=select('drips'), toyota=select('toyota');
   const pointers=new Map();
   let idleTimer, lastTap, velocity=[0,0], lastDrag=0;
 
@@ -27,6 +27,25 @@ export function bindControls(camera,redraw,video,clearFilm) {
   }
   function togglePlay() { camera.play(!camera.playing); sync(); }
   function toggleDrops() { camera.dripping=!camera.dripping; sync(); }
+  async function toggleModel() {
+    if(toyota.disabled || video.reviewing)return;
+    toyota.disabled=true;
+    toyota.setAttribute('aria-busy','true');
+    label(toyota,'Загружаю модель…');
+    try {
+      await switchModel();
+    } catch(error) {
+      console.error(error);
+      video.warn('Не удалось загрузить модель. Попробуйте ещё раз.');
+    } finally {
+      const active=canvas.dataset.model==='toyota';
+      toyota.setAttribute('aria-pressed',String(active));
+      label(toyota,active?'Вернуть RadioTrauma':'Включить Toyota');
+      toyota.setAttribute('aria-busy','false');
+      toyota.disabled=false;
+      sync();
+    }
+  }
   function erase() { clearFilm();sync(); }
   function toggleFinish() { camera.target.chrome=1-camera.target.chrome; sync(); }
   function home() { camera.home(); sync(); }
@@ -43,6 +62,7 @@ export function bindControls(camera,redraw,video,clearFilm) {
   }
   finish.addEventListener('click',toggleFinish);
   drips.addEventListener('click',toggleDrops);
+  toyota.addEventListener('click',toggleModel);
   select('erase').addEventListener('click',erase);
   play.addEventListener('click',togglePlay);
   reset.addEventListener('click',home);
@@ -153,6 +173,8 @@ export function bindControls(camera,redraw,video,clearFilm) {
       case 'Space': if(!e.repeat)togglePlay(); break;
       case 'KeyC': if(!e.repeat)toggleFinish(); break;
       case 'KeyD': if(!e.repeat)toggleDrops(); break;
+      case 'KeyH': if(!e.repeat && canvas.dataset.model!=='toyota')camera.horseMoving=!camera.horseMoving; break;
+      case 'KeyT': if(!e.repeat)toggleModel(); break;
       case 'KeyX': if(!e.repeat)erase(); break;
       case 'KeyR': if(!e.repeat)video.toggle(); break;
       case 'KeyF': if(!e.repeat)fullscreen(); break;
@@ -173,10 +195,7 @@ export function bindControls(camera,redraw,video,clearFilm) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   reduced.addEventListener('change',e=>{
     camera.reduced=e.matches;
-    if(e.matches) {
-      camera.stop();
-      camera.dripping=false;
-    }
+    if(e.matches)camera.stop();
     sync();
   });
   show();

@@ -7,11 +7,18 @@ layout(location=2) in vec4 aSurface;
 layout(location=3) in vec3 aCentre;
 layout(location=4) in vec4 aProfile;
 layout(location=5) in vec3 aAxis;
+layout(location=6) in vec4 aAnchor;
+layout(location=7) in vec4 aSkin;
+uniform vec4 uHorse[42]; // three affine rows per bone
 uniform bool uDrops;
-uniform vec4 uPose;       // yaw, pitch, lamp travel, chrome
+uniform bool uThread;
+uniform highp sampler2D uStrands;
+uniform vec3 uPose;       // yaw, pitch, chrome
 uniform vec4 uView;       // projected half extents, pan
 out vec3 local;
+out vec3 point;
 out vec3 normal;
+out vec3 restNormal;
 out vec4 material;
 
 vec2 turn(vec2 p,float a) {
@@ -50,14 +57,49 @@ void liquid() {
     local=(aCentre+alignDrop(q))/1024.;
     material=vec4(flattening,0.,0.,0.);
 }
+// The ring centres and radii describe the entire hanging volume, including
+// its bulb. The neighbouring rings give the surface slope even on a bend.
+void strand() {
+    int row=int(aPosition.y), last=textureSize(uStrands,0).x-1;
+    ivec2 uv=ivec2(row,gl_InstanceID);
+    vec4 c=texelFetch(uStrands,uv,0);
+    vec2 ray=aPosition.xz;
+    local=(c.xyz+c.w*vec3(ray.x,0.,ray.y))/1024.;
+    if(row==0 || row==last)normal=vec3(0.,row==0?1.:-1.,0.);
+    else {
+        vec4 d=texelFetch(uStrands,uv+ivec2(1,0),0)-texelFetch(uStrands,uv-ivec2(1,0),0);
+        normal=normalize(vec3(ray.x,(d.w+dot(ray,d.xz))/max(.00001,-d.y),ray.y));
+    }
+    material=vec4(0.,smoothstep(3.,19.,aPosition.y),0.,1.-smoothstep(24.,32.,aPosition.y));
+}
+// Skin in rest space. Texture coordinates and stain paths stay fixed on the
+// surface. Normals follow the inverse transpose of the blended transforms.
+vec3 horse(vec3 p,inout vec3 n) {
+    int a=int(aSkin.x), b=int(aSkin.y);
+    vec2 w=aSkin.zw/255.;
+    vec4 x=mix(uHorse[a],uHorse[b],w.x);
+    vec4 y=mix(uHorse[a+1],uHorse[b+1],w.x);
+    vec4 z=mix(uHorse[a+2],uHorse[b+2],w.x);
+    vec4 q=vec4(p*1024.,1.);
+    vec3 mapped=vec3(dot(x,q),dot(y,q),dot(z,q))/1024.;
+    mat3 cofactors=mat3(cross(y.xyz,z.xyz),cross(z.xyz,x.xyz),cross(x.xyz,y.xyz));
+    n=mix(n,n*cofactors,w.y);
+    return mix(p,mapped,w.y);
+}
 void main() {
-    if(uDrops) liquid();
+    if(uThread) strand();
+    else if(uDrops) liquid();
     else {
         local=aPosition/32768.;
         normal=aNormal;
         material=aSurface;
     }
-    vec3 p=orient(local);
+    vec3 posed=local;
+    restNormal=normal;
+    if(!uDrops && material.b*255.>13.5 && aSkin.w>0.)posed=horse(local,normal);
+    if(uDrops)posed+=aAnchor.xyz/1024.;
+    vec3 p=orient(posed);
+    point=p;
     // The front is registered to the plate. Ease into perspective off-axis.
     float lens=.176*smoothstep(.0,.36,1.-cos(uPose.x)*cos(uPose.y));
     float w=1.-lens*p.z;

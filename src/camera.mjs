@@ -57,14 +57,23 @@ export function viewFor(envelope, state, width, height) {
 export class Camera {
   constructor(reduced=false) {
     this.reduced=reduced;
-    this.state={yaw:0,pitch:0,x:0,y:0,zoom:1,chrome:0,light:0};
+    this.state={yaw:0,pitch:0,x:0,y:0,zoom:1,chrome:0};
     this.target={...this.state};
     this.playing=!reduced;
-    this.dripping=!reduced;
+    this.dripping=true;
+    this.horseMoving=true;
     this.elapsed=0;
     this.vx=0;
     this.vy=0;
     this.pivot=null;
+  }
+  setModel(mesh,view) {
+    this.points=new Int16Array(mesh.points.buffer);
+    this.pivot=null;
+    this.elapsed=this.vx=this.vy=0;
+    this.state={yaw:0,pitch:0,x:0,y:0,zoom:1,...view,chrome:this.target.chrome};
+    this.target={...this.state};
+    if(this.playing)this.selectPivot();
   }
   selectPivot() {
     if(!this.pivot && this.points && this.state.zoom>=1.4) {
@@ -88,7 +97,7 @@ export class Camera {
     this.pivot=null;
     // Follow the shorter arc back to the photograph, even after several turns.
     this.state.yaw-=Math.round(this.state.yaw/turn)*turn;
-    Object.assign(this.target,{yaw:0,pitch:0,zoom:1,x:0,y:0,light:0});
+    Object.assign(this.target,{yaw:0,pitch:0,zoom:1,x:0,y:0});
   }
   rotate(dx,dy) {
     this.stop();
@@ -141,7 +150,6 @@ export class Camera {
       const fade=1-Math.exp(-a*1.75);
       s.yaw=t.yaw+.284*Math.sin(a*.337)*fade;
       s.pitch=tilt(t.pitch+.061*Math.sin(a*.479)*fade);
-      s.light=t.light*Math.exp(-a*.62)+(.63*Math.sin(a*.64)+.24*Math.sin(a*1.14))*fade;
     } else if (Math.abs(this.vx)+Math.abs(this.vy)>.002) {
       const decay=Math.exp(-dt*5.25);
       t.yaw+=this.vx*(1-decay)/5.25;
@@ -150,8 +158,8 @@ export class Camera {
       this.vy*=decay;
       moving=true;
     }
-    for(const key of ['yaw','pitch','light','zoom','x','y','chrome']) {
-      if (this.playing && (key==='yaw'||key==='pitch'||key==='light')) continue;
+    for(const key of ['yaw','pitch','zoom','x','y','chrome']) {
+      if (this.playing && (key==='yaw'||key==='pitch')) continue;
       s[key]+=(t[key]-s[key])*k;
       if (Math.abs(t[key]-s[key])<.000015) s[key]=t[key];
       else moving=true;

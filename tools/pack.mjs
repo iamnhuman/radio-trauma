@@ -5,10 +5,13 @@ import {MeshoptEncoder} from 'meshoptimizer';
 import {MeshoptDecoder} from '../src/vendor/meshopt_decoder.mjs';
 
 const pieces = JSON.parse(fs.readFileSync('.work/parts.json'));
-const title='RadioTrauma';
-const split=pieces.findIndex(p=>p.kind>=3);
-if(split!==14 || pieces.length!==25)throw Error('Incomplete RadioTrauma cast');
-const jpeg = fs.readFileSync('photo_2026-12-26_15-15-06.jpg');
+const toyota=process.argv.includes('--toyota');
+const title=toyota?'Toyota':'RadioTrauma';
+const folder=toyota?'assets/toyota/':'assets/';
+const split=toyota?1:pieces.findIndex(p=>p.kind>=3);
+if(toyota ? pieces.length!==2 || pieces[0].name!=='Emblem' : split!==14 || pieces.length!==25)
+  throw Error('Incomplete '+title+' cast');
+const plate=fs.readFileSync(toyota?folder+'plate.png':'photo_2026-12-26_15-15-06.jpg');
 const finish = fs.readFileSync('.work/finish.png');
 await Promise.all([MeshoptEncoder.ready,MeshoptDecoder.ready]);
 
@@ -72,8 +75,30 @@ function quantize({count,vertices,faces,ao,id}) {
           short[at]=start;
         }
       }
+      if(best<=0) {
+        // Two near-collinear faces can share the edge that needs to move.
+        // Adjust two grid coordinates together, accepting
+        // the change only if every face in both vertex fans stays positive.
+        const axes=[];
+        const vertices=new Set(faces.subarray(q,q+3));
+        for(const v of faces.subarray(q,q+3))for(const i of incident.get(v)) {
+          if(score(i)<=0)for(const w of faces.subarray(i,i+3))vertices.add(w);
+        }
+        for(const j of vertices)axes.push(8*j,8*j+1,8*j+2);
+        for(const a of axes)for(const b of axes)if(a<b) {
+          const neighbours=[q,...incident.get(a>>3),...incident.get(b>>3)];
+          for(const da of [-1,1,-2,2])for(const db of [-1,1,-2,2]) {
+            short[a]+=da;
+            short[b]+=db;
+            const gain=Math.min(...neighbours.map(score));
+            if(gain>best) { best=gain; update=[a,short[a],b,short[b]]; }
+            short[a]-=da;
+            short[b]-=db;
+          }
+        }
+      }
       if(!update || best<=0) throw Error('Unstable face on '+id+' at '+q);
-      short[update[0]]=update[1];
+      for(let j=0;j<update.length;j+=2)short[update[j]]=update[j+1];
     }
   }
   for(let i=0;i<faces.length;i+=3) if(score(i)<=0)throw Error('Folded after packing');
@@ -94,7 +119,7 @@ function packScene(parts,tier) {
   const ic=MeshoptEncoder.encodeIndexBuffer(raw(index),m,4);
   const header=new Uint32Array([0x31415254,n,m,vc.length,ic.length]);
   const model=Buffer.concat([raw(header),vc,ic]);
-  fs.writeFileSync('assets/'+tier+'.bin',model);
+  fs.writeFileSync(folder+tier+'.bin',model);
   // Raw streams are used only for offline material studies.
   fs.writeFileSync('.work/'+tier+'.raw',Buffer.concat([raw(header),verts,raw(index)]));
   console.log(tier, n, 'vertices', m/3, 'triangles',model.byteLength, 'bytes');
@@ -117,7 +142,7 @@ function interchange(parts) {
     const bufferView=put(a,type==='SCALAR'?34963:34962);
     return accessors.push({bufferView,componentType,count,type,...settings})-1;
   }
-  const images=[{bufferView:put(jpeg),mimeType:'image/jpeg',name:'RadioTrauma · 2048'},
+  const images=[{bufferView:put(plate),mimeType:toyota?'image/png':'image/jpeg',name:title+(toyota?' · 1920':' · 2048')},
                 {bufferView:put(finish),mimeType:'image/png',name:'Finish · roughness · metal'}];
   for(const part of parts) {
     const {count:n,name,vertices:v,ao,faces}=part;
@@ -149,7 +174,7 @@ function interchange(parts) {
   }
   const children=nodes.map((_,i)=>i);
   const logo=nodes.push({name:title,children:children.slice(0,split)})-1;
-  const figure=nodes.push({name:'Corpus',children:children.slice(split)})-1;
+  const figure=nodes.push({name:toyota?'Wordmark':'Corpus',children:children.slice(split)})-1;
   const doc={
     asset:{version:'2.0',generator:'RadioTrauma / contour sculptor'},
     scene:0,scenes:[{name:title,nodes:[logo,figure]}],nodes,meshes,
@@ -165,10 +190,10 @@ function interchange(parts) {
   const size=json.length+pad.length;
   const header=new Uint32Array([0x46546c67,2,28+size+offset,size,0x4e4f534a]);
   const bin=new Uint32Array([offset,0x004e4942]);
-  fs.writeFileSync('RadioTrauma.glb', Buffer.concat([raw(header),json,pad,raw(bin),...data]));
+  fs.writeFileSync(title+'.glb', Buffer.concat([raw(header),json,pad,raw(bin),...data]));
 }
 const fine=load('fine');
 packScene(fine,'fine');
 packScene(load('light'),'light');
 interchange(fine);
-fs.copyFileSync('.work/finish.png','assets/finish.png');
+fs.copyFileSync('.work/finish.png',folder+'finish.png');

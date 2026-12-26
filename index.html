@@ -35,7 +35,8 @@
       Двойное нажатие приближает деталь. Для перемещения используйте два пальца или Shift и мышь.
       Стрелки поворачивают, плюс и минус меняют масштаб. Пробел управляет движением камеры,
       C меняет материал, D включает и выключает капли, 0 возвращает исходный вид.
-      X стирает следы крови.
+      X стирает следы крови на текущей модели. T переключает RadioTrauma и Toyota.
+      H останавливает и запускает движение коня.
       R начинает или завершает запись видео без звука.</p>
     <nav id="controls" aria-label="Управление моделью" hidden>
       <button id="finish" aria-label="Хром" aria-pressed="false" aria-keyshortcuts="C" data-label="Хром">
@@ -47,6 +48,13 @@
       </button>
       <button id="erase" aria-label="Стереть следы крови" aria-keyshortcuts="X" data-label="Стереть следы крови">
         <svg viewBox="0 0 24 24"><path d="M7.4 19.7 3 15.3a1.6 1.6 0 0 1 0-2.3l10-10a1.6 1.6 0 0 1 2.3 0l5.5 5.5a1.6 1.6 0 0 1 0 2.3l-9 8.9ZM7.5 8.5l7.8 7.8M11.5 19.7H21"/></svg>
+      </button>
+      <button id="toyota" aria-label="Включить Toyota" aria-pressed="false" aria-keyshortcuts="T" data-label="Включить Toyota">
+        <svg viewBox="0 0 32 26" aria-hidden="true">
+          <ellipse cx="16" cy="13" rx="14.5" ry="10"/>
+          <ellipse cx="16" cy="13" rx="4.4" ry="9.6"/>
+          <ellipse cx="16" cy="7.8" rx="10.8" ry="4.7"/>
+        </svg>
       </button>
       <label id="framing" data-label="Формат кадра">
         <select id="aspect" aria-label="Формат кадра">

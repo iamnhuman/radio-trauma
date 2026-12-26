@@ -1,6 +1,6 @@
 import {Camera} from './camera.mjs';
 import {bindControls} from './controls.mjs';
-import {Stage,loadAssets} from './stage.mjs';
+import {Stage,loadAssets,loadModel} from './stage.mjs';
 import {bindVideo} from './record.mjs';
 import {BloodFilm} from './stains.mjs';
 
@@ -10,7 +10,7 @@ const controls=document.querySelector('#controls');
 const status=document.querySelector('#message');
 let storage;
 try {storage=window.localStorage;} catch { /* Keep working without persistent storage. */ }
-const bloodFilm=new BloodFilm(storage);
+let bloodFilm=new BloodFilm(storage);
 const gl=canvas.getContext('webgl2',{
   alpha:false,antialias:false,depth:false,stencil:false,
   premultipliedAlpha:false,preserveDrawingBuffer:false
@@ -18,14 +18,38 @@ const gl=canvas.getContext('webgl2',{
 const camera=new Camera(matchMedia('(prefers-reduced-motion: reduce)').matches);
 const small=matchMedia('(pointer:coarse) and (max-width: 1024px)').matches ||
   navigator.hardwareConcurrency<=4 || navigator.connection?.saveData;
+const tier=small?'light':'fine';
+const models=new Map();
 let assets, stage, video, handle=0, last=0, sum=0, samples=0;
 let bound=false, lost=false;
+let horseTime=0;
+
+async function switchModel() {
+  if(!stage || lost)return;
+  const next=!assets.scene.toyota;
+  if(!models.has(next)) {
+    const scene=await loadModel(tier);
+    models.set(next,{scene,film:new BloodFilm(storage,true)});
+  }
+  if(!stage || lost)return;
+  const entry=models.get(next);
+  stage.setModel(entry.scene,entry.film);
+  models.get(!next).view={...camera.state};
+  bloodFilm.save();
+  bloodFilm=entry.film;
+  assets.scene=entry.scene;
+  camera.setModel(entry.scene.mesh,entry.view);
+  canvas.dataset.model=next?'toyota':'original';
+  canvas.setAttribute('aria-label','Объёмная композиция '+(next?'Toyota':'RadioTrauma'));
+  last=sum=samples=0;
+  request();
+}
 
 function request() {
   if(!handle && !document.hidden && !video?.reviewing && stage && !lost)handle=requestAnimationFrame(frame);
 }
 function paint() {
-  stage.draw(camera.state,camera.dripping?bloodFilm.time:null);
+  stage.draw(camera.state,camera.dripping?bloodFilm.time:null,assets.scene.toyota?0:horseTime);
 }
 function frame(time) {
   handle=0;
@@ -37,7 +61,9 @@ function frame(time) {
   last=time;
   const dt=interval?Math.min(.12,interval*.001):1/60;
   if(camera.dripping)bloodFilm.update(dt);
-  const moving=camera.step(dt) || camera.dripping || video.active;
+  const horseMoving=!assets.scene.toyota && camera.horseMoving;
+  if(horseMoving)horseTime+=dt;
+  const moving=camera.step(dt) || horseMoving || camera.dripping || video.active;
   paint();
   video.tick();
   // On sustained slow devices spend fewer pixels on multisampling. Keep
@@ -61,7 +87,7 @@ function fallback(text) {
 }
 function ready() {
   if(lost || !assets)return;
-  camera.points=new Int16Array(assets.mesh.points.buffer);
+  camera.points=new Int16Array(assets.scene.mesh.points.buffer);
   stage=new Stage(gl,assets,small,bloodFilm);
   if(!bound) {
     video=bindVideo(canvas,viewer,size=>{
@@ -70,7 +96,7 @@ function ready() {
       paint();
       request();
     },request);
-    bindControls(camera,request,video,()=>bloodFilm.clear());
+    bindControls(camera,request,video,()=>bloodFilm.clear(),switchModel);
     new ResizeObserver(video.layout).observe(viewer);
     window.addEventListener('resize',video.layout);
     window.addEventListener('pagehide',()=>{bloodFilm.save();video.stop();});
@@ -106,8 +132,10 @@ if(!gl) {
     lost=false;
     try {ready();} catch(error) {failed(error);}
   });
-  loadAssets(small?'light':'fine',document.querySelector('#plate')).then(result=>{
+  loadAssets(tier,document.querySelector('#plate')).then(result=>{
     assets=result;
+    models.set(false,{scene:assets.scene,film:bloodFilm});
+    canvas.dataset.model='original';
     ready();
   }).catch(failed);
 }

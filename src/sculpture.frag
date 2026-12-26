@@ -2,18 +2,23 @@
 precision highp float;
 
 in vec3 local;
+in vec3 point;
 in vec3 normal;
+in vec3 restNormal;
 in vec4 material;
 uniform sampler2D uPlate;
 uniform sampler2D uFinish;
-uniform vec4 uPose;
+uniform vec3 uPose;
 uniform bool uDrops;
+uniform bool uThread;
+uniform bool uToyota;
 uniform int uSamples;
 uniform vec4 uPath[24]; // rest-space points, distance down the surface
 uniform vec4 uInk;      // drop radius, saturation, wet length, fresh glint
 out vec4 pixel;
 const vec3 lunar=vec3(.977,.988,1.014);
 const vec3 wine=vec3(.30,.029,.017);
+const vec3 warm=vec3(1.,.906,.845);
 
 float sat(float x){return clamp(x,0.,1.);}
 float sq(float k){return k*k;}
@@ -26,6 +31,14 @@ vec3 orient(vec3 v) {
     v.xz=turn(v.xz,-uPose.x);
     v.yz=turn(v.yz,uPose.y);
     return v;
+}
+// The studio is stationary. Only the orientation of the actual surface
+// and the direction to the viewer change the reflected ray.
+vec3 studioRay(vec3 ray,vec3 p) {
+    vec3 d=normalize(ray+p*.154);
+    d.xz=turn(d.xz,.19);
+    d.xy=turn(d.xy,.148);
+    return d;
 }
 // Long studio reflectors, from the lighting rig of Король X–XI. Their
 // finite endpoints and unequal widths are important on the curved blades.
@@ -61,6 +74,17 @@ float diffuse(vec3 n){
     float kick=sat(dot(n,normalize(vec3(-.84,.21,.31))));
     return .45+.54*key+.22*kick+.13*sat(n.z);
 }
+// The source already contains wet highlights. Give tissue one soft, bounded
+// GGX lobe, broadening it where a pixel covers multiple surface orientations.
+float tissueSheen(vec3 n,vec3 eye,float moisture,float variance) {
+    vec3 key=normalize(vec3(.32,1.29,1.94));
+    vec3 halfDir=normalize(eye+key);
+    float nh2=sq(sat(dot(n,halfDir)));
+    float a2=sq(mix(.38,.245,moisture));
+    float width=a2+min(.12,variance);
+    float lobe=sq(a2/(1.-nh2+width*nh2));
+    return (.052+.055*moisture)*lobe*sat(dot(n,key));
+}
 // Surface gradient bump mapping. Normalise by the local footprint, so
 // microrelief stays the same physical size at any zoom or resolution.
 vec3 bump(vec3 n,vec3 p,float height) {
@@ -68,18 +92,29 @@ vec3 bump(vec3 n,vec3 p,float height) {
     vec3 sx=cross(dy,n),sy=cross(n,dx);
     float det=dot(dx,sx);
     vec3 gradient=sx*dFdx(height)+sy*dFdy(height);
-    return normalize(n-sign(det)*gradient/max(abs(det),1.e-9));
+    vec3 slope=sign(det)*gradient/max(abs(det),1.e-9);
+    // Avoid a flipped highlight where a thin triangle turns edge-on.
+    return normalize(n-slope*inversesqrt(1.+12.*dot(slope,slope)));
 }
 vec3 crossGrain(vec3 p,vec3 n,float axis){
     // Fit two transverse charts to solid regions of the original material.
     // Chart directions follow the side and end fibres in object space.
-    float z=axis*inversesqrt(max(.026,1.-axis*axis))*.035;
-    vec2 end=vec2(.45-.298*p.y+.05*n.x+.06*p.z,.586-.079*tanh(z*5.65+p.y*.38));
-    vec2 side=vec2(.49+.24*p.x+.063*p.z,.584+.073*tanh(z*6.6-p.x*.43));
+    // Position determines the texel. A changing normal must never slide
+    // a strip of pale tissue across the surface as a joint bends.
+    float depth=6.*p.z+.22*axis;
+    vec2 end=vec2(.451-.27*p.y+.093*p.z+.028*p.x,.58+.045*tanh(depth+p.y*.8-p.x*.27));
+    vec2 side=vec2(.493+.228*p.x+.085*p.z,.583-.043*tanh(depth-p.x*.56+p.y*.26));
+    if(uToyota) {
+        // Continuous tissue along the crown and the central crossing.
+        float z=axis*inversesqrt(max(.026,1.-axis*axis))*.035;
+        end=vec2(.5+.063*sin(p.y*5.+p.x),.132-.012*tanh(z*9.+p.x*.66));
+        side=vec2(.49+.041*sin(p.x*6.+p.y),.334+.013*tanh(z*10.-p.y*.65));
+    }
     vec3 a=texture(uPlate,end).rgb;
     vec3 b=texture(uPlate,side).rgb;
     float weight=smoothstep(.1,.9,sq(n.y)/max(.001,sq(n.x)+sq(n.y)));
-    return mix(a,b,weight);
+    vec3 fiber=mix(a,b,weight);
+    return fiber*(1.-.17*smoothstep(.46,.88,fiber.g));
 }
 float behind(vec2 q) {
     // The model includes actual droplets in front of the raised shoulder.
@@ -96,11 +131,9 @@ float behind(vec2 q) {
 // and a narrow reflection of the same softboxes as the wet sculpture.
 vec4 blood(vec3 n,vec3 eye,vec3 p) {
     float facing=sat(dot(n,eye));
-    vec3 d=normalize(reflect(-eye,n)+p*.154);
-    d.xz=turn(d.xz,.19+.50*uPose.z);
-    d.xy=turn(d.xy,.148-.21*uPose.z);
+    vec3 d=studioRay(reflect(-eye,n),p);
     float footprint=dot(dFdx(d),dFdx(d))+dot(dFdy(d),dFdy(d));
-    float glint=studio(d,.0045+.023*material.r+min(.045,.053*footprint));
+    float glint=studio(d,.008+.023*material.r+min(.052,.07*footprint));
     float edge=pow(1.-facing,3.);
     float through=soft((facing-.48)*3.25)*(.46+.54*sat(.37-n.y));
     float caustic=pow(sat(dot(n,normalize(vec3(.32,-.77,.65)))),9.);
@@ -108,7 +141,8 @@ vec4 blood(vec3 n,vec3 eye,vec3 p) {
     c+=vec3(.25,.032,.023)*through+vec3(.21,.023,.014)*caustic;
     c+=vec3(.22,.09,.07)*edge;
     c*=1.-.25*material.r;
-    c+=vec3(1.,.919,.86)*(.45+.29*edge)*glint/(1.+.24*glint)*(1.-.69*material.r);
+    c*=1.-material.a*(.29+.059*sin(local.y*126.+local.x*72.));
+    c+=warm*(.38+.19*edge)*glint/(1.+.36*glint)*(1.-.69*material.r);
     return vec4(c,smoothstep(.60,1.08,c.r));
 }
 
@@ -155,14 +189,12 @@ vec4 traceBlood(vec3 n0,vec3 p,vec3 eye) {
     vec3 slope=mix(q-uPath[0].xyz,ridge,h);
     slope-=n0*dot(n0,slope);
     vec3 n=orient(normalize(n0+slope*(.65+.63*h)/r+sin(q*.21)*.047));
-    vec3 d=normalize(reflect(-eye,n)+p*.154);
-    d.xz=turn(d.xz,.19+.50*uPose.z);
-    d.xy=turn(d.xy,.148-.21*uPose.z);
-    float shine=studio(d,.005+.006*(1.-uInk.w));
+    vec3 d=studioRay(reflect(-eye,n),p);
+    float shine=studio(d,.012+.009*(1.-uInk.w));
     vec3 red=mix(vec3(.565,.053,.032),vec3(.275,.014,.019),depth);
     red*=(.57+.43*diffuse(n))*(1.-.10*load+.052*broad);
     red+=vec3(.084,.017,.012)*pow(1.-sat(dot(eye,n)),2.8);
-    red+=vec3(1.,.88,.8)*(.34+.15*uInk.w)*shine/(1.+.28*shine);
+    red+=warm*(.25+.11*uInk.w)*shine/(1.+.39*shine);
     float foot=1.-smoothstep(.0,.8,dist/r);
     return vec4(red,opacity*(.48+.29*depth+.08*load+.09*foot));
 }
@@ -173,12 +205,16 @@ void main() {
     float rms=material.g;
     float nativeZ=material.r*2.-1.;
     vec3 n0=normalize(normal);
-    vec3 p=orient(local);
+    vec3 p=point;
     float facing=cos(uPose.x)*cos(uPose.y);
     float lens=.176*smoothstep(.0,.36,1.-facing);
     vec3 eye=normalize(vec3(0.,0.,1.)-p*lens);
     if(uDrops) {
         pixel=blood(orient(n0),eye,p);
+        if(uThread) {
+            vec3 root=texture(uPlate,vec2(.5)+local.xy*vec2(.5,-.5)).rgb;
+            pixel.rgb=mix(root,pixel.rgb,.18+.82*material.g);
+        }
         return;
     }
     if(uSamples>0) {
@@ -197,72 +233,90 @@ void main() {
         vec3 under=textureLod(uPlate,shifted,1.).rgb;
         plate=mix(plate,under,hide);
     }
-    vec3 coat=texture(uFinish,uv).rgb;
-    float steel=coat.b*(1.-lower)*(1.-pendant);
-    if(id==11. || id==12.) steel=max(steel,.94*(1.-pendant));
-    float chrome=mix(steel,1.,uPose.w);
+    vec3 rest=normalize(restNormal);
     float wet=smoothstep(.24,.65,plate.r-.63*plate.g);
-    float side=1.-smoothstep(.06,.64,abs(n0.z));
-    float glimpse=smoothstep(.007,.245,drift);
+    float side=1.-smoothstep(.06,.64,abs(rest.z));
+    float glimpse=smoothstep(.012,.36,drift);
     float sleeve=1.-smoothstep(.70,.976,abs(nativeZ));
-    float section=max(sleeve,1.-smoothstep(.19,.66,abs(n0.z)));
+    float section=max(sleeve,1.-smoothstep(.19,.66,abs(rest.z)));
     float through=glimpse*section;
-    vec3 grain=crossGrain(local,n0,nativeZ);
-    float transverse=through*lower*(1.-pendant);
+    // At a silhouette the plate's pale edge meets the black background.
+    // Check the colour just inside that edge before extending metal over
+    // the side wall. Both coordinates are independent of the camera.
+    vec3 coat=texture(uFinish,uv).rgb;
+    vec2 inset=uv+vec2(-rest.x,rest.y)*(13./2048.);
+    vec3 inside=textureLod(uPlate,inset,2.6).rgb;
+    float tint=(inside.r-.5*(inside.g+inside.b))/(inside.r+.065);
+    float organic=smoothstep(.105,.23,tint)*smoothstep(.10,.36,inside.r);
+    // Broad, warm, pale regions are fat even when the highlight itself is
+    // almost white. The same mip gives the shadow level on the side walls.
+    vec3 region=textureLod(uPlate,uv,4.).rgb;
+    float pale=smoothstep(.54,.73,region.g)*smoothstep(.035,.11,region.r-region.b);
+    float steel=coat.b*(1.-lower)*(1.-pendant)*(1.-organic*section);
+    steel*=1.-pale;
+    if(id==11. || id==12.) steel=max(steel,.94*(1.-pendant));
+    float chrome=mix(steel,1.,uPose.z);
+    vec3 grain=crossGrain(local,rest,nativeZ);
+    float flesh=uToyota?1.-steel:lower;
+    // Decide once in the rest frame which texels wrap around the edge.
+    // Crossfading two unrelated fibres with yaw makes a pale vein turn
+    // into a dark patch in mid-rotation, even under perfectly fixed light.
+    float front=abs(rest.z)+.13*smoothstep(.34,.63,region.r);
+    float wall=section*(1.-smoothstep(.18,.57,front));
+    float transverse=wall*flesh*(1.-pendant);
     // The original frontal shadows still inform the underside of the new
     // transverse charts. Use their broad value only, not the edge stripes.
-    float ambient=textureLod(uPlate,uv,4.).r;
-    float wrap=mix(.75,1.,smoothstep(.08,.48,ambient));
+    float wrap=mix(.75,1.,smoothstep(.08,.48,region.r));
     vec3 color=mix(plate,grain*wrap,transverse);
     vec3 filigree=mix(vec3(.095,.052,.049),vec3(.39,.074,.045),wet);
-    color=mix(color,filigree,through*(1.-lower)*.56);
-    if(id==13.) color=mix(color,mix(grain,wine,.42),.44*glimpse);
+    filigree=mix(filigree,inside*.84,organic);
+    color=mix(color,filigree,wall*(1.-flesh)*.56);
+    if(id==13.) color=mix(color,mix(grain,wine,.42),.44*wall);
     color=mix(color,wine,pendant*(.17+.56*turnAway));
     // A very fine local distortion breaks the perfect mathematical line of a
     // strip light. It is bound to object space, including the reverse side.
     vec3 fine=sin(local*vec3(62,54,79)+local.zxy*33.)+
         .44*sin(local.zxy*vec3(169,188,223)+local.yzx*79.);
-    float amplitude=mix(1.38,.061,chrome);
+    float amplitude=mix(.58,.046,chrome);
     float grainHeight=dot(grain,vec3(.44,.36,.20))-.45;
     float height=mix((coat.r-.5)*(1.-side*.72),grainHeight,transverse)*amplitude*(1.-.78*pendant)/1024.;
-    vec3 base=bump(n0,local,height);
-    base=normalize(base+fine*mix(.037,.0065,chrome));
-    vec3 n=orient(base);
-    float ndv=sat(dot(n,eye));
-    float rim=1.-ndv;
-    vec3 ray=reflect(-eye,n);
-    vec3 d=normalize(ray+p*.154);
-    d.xz=turn(d.xz,.19+.50*uPose.z);
-    d.xy=turn(d.xy,.148-.21*uPose.z);
-    float rough=mix(coat.g,.124,uPose.w);
-    float footprint=dot(dFdx(d),dFdx(d))+dot(dFdy(d),dFdy(d));
-    float blur=.0011+.043*rough*rough+min(.016,footprint*.063);
-    float gloss=studio(d,blur);
-    float fresnel=pow(rim,3.6);
-    float edge=fresnel*(.24+.32*sat(n.y))+.33*pow(rim,13.);
+    // Sample the texture in rest space, but take its surface gradient on
+    // the posed mesh so highlights turn with the joint beneath them.
+    vec3 surface=orient(n0);
+    vec3 n=normalize(bump(surface,p,height)+orient(fine)*mix(.014,.004,chrome));
+    // Estimate subpixel normal variation before bump mapping. Taking the
+    // derivative of a derivative is undefined and can sparkle on rotation.
+    vec3 dx=dFdx(surface),dy=dFdy(surface);
+    float variance=dot(dx,dx)+dot(dy,dy);
     float ao=.18+.82*rms;
-    float red=strip(d,vec3(.78,-.18,-.56),vec3(-.19,.91,-.26),.115,.78,blur);
-    vec3 silver=develop((lunar*(gloss+edge)+vec3(.21,.025,.016)*red*(1.-uPose.w))*ao*ao);
-    vec3 neutral=vec3(n0.xy,abs(n0.z));
-    float gain=clamp(diffuse(n)/max(.41,diffuse(neutral)),.42,1.72);
-    color*=mix(1.,sqrt(gain),.92);
-    color*=mix(1.,.50+.50*ao,travel);
-    color*=mix(1.,.57+.43*diffuse(n),turnAway);
-    // Preserve fine pale veins under the surface and let only their wet
-    // clearcoat move with the viewer and the studio lamp.
-    float highlight=smoothstep(.67,1.,plate.b);
-    color*=1.-.19*highlight*travel;
-    float glint=max(0.,gloss-.028);
-    float skinSpec=(.032+.082*glimpse+.055*wet+.076*pendant)*glint;
-    color+=vec3(1.,.967,.933)*ao*(skinSpec+edge*(.109+.22*travel));
-    color+=vec3(.072,.012,.009)*fresnel*turnAway;
-    float silverMix=max(.098+.722*travel+.18*turnAway,.94*through);
-    vec3 steelColor=mix(plate,silver,silverMix);
-    color=mix(color,steelColor,steel);
-    // Match the photographed key at rest, then progressively hand it off to
-    // the live rig. All colours are evaluated on the visible surfaces.
-    color=mix(plate,color,.16+.84*smoothstep(.001,.155,drift));
-    color=mix(color,silver,uPose.w);
+    vec3 neutral=vec3(rest.xy,abs(rest.z));
+    float gain=clamp(diffuse(surface)/diffuse(neutral),.59,1.54);
+    color*=mix(1.,sqrt(gain),.88);
+    color*=mix(1.,.53+.47*ao,travel);
+    color*=mix(1.,.59+.41*diffuse(surface),turnAway);
+
+    // Keep the fine glints of the photo. Suppress doubled white spots on
+    // bright fibres and on the nearly tangent sides of the sculpture.
+    float moisture=sat(.57*wet+.43*(1.-smoothstep(.212,.315,coat.g)));
+    float highlight=smoothstep(.63,.98,plate.b);
+    color*=1.-.14*highlight*travel;
+    float sheen=tissueSheen(n,eye,moisture,variance);
+    sheen*=smoothstep(.06,.46,dot(surface,eye))*(1.-.68*highlight);
+    color+=warm*sheen*ao*(1.-sat(color.r)*.73);
+
+    // Reserve strip reflections for actual metal and the chrome override.
+    vec3 d=studioRay(reflect(-eye,n),p);
+    float rough=mix(max(.20,coat.g),.145,uPose.z);
+    float blur=.0035+.056*rough*rough+min(.055,variance*.32);
+    float gloss=studio(d,blur);
+    float rim=1.-sat(dot(n,eye));
+    float edge=pow(rim,3.6)*(.20+.28*sat(n.y))+.21*pow(rim,11.);
+    float red=strip(d,vec3(.78,-.18,-.56),vec3(-.19,.91,-.26),.15,.78,blur);
+    vec3 spill=vec3(.135,.022,.014)*red*(1.-uPose.z);
+    vec3 silver=develop((lunar*(gloss+edge)+spill)*ao*ao);
+    float silverMix=max(.045+.71*smoothstep(.018,.72,drift)+.15*turnAway,.83*through);
+    color=mix(color,mix(plate,silver,silverMix),steel);
+    color=mix(color,silver,uPose.z);
     float glow=smoothstep(.59,1.06,max(max(color.r,color.g),color.b));
     pixel=vec4(color,glow);
 }

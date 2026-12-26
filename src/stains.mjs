@@ -1,12 +1,13 @@
 import {dropSources,latestHit} from './drops.mjs';
 import {runs} from './outlets.mjs';
+import {toyotaOutlets,toyotaRuns} from './toyota.mjs';
 
 // The release sequence is deterministic. Two times reconstruct every trace,
 // including partly extended ones, without saving a texture or an event log.
 export class BloodFilm {
-  constructor(storage=null) {
+  constructor(storage=null,toyota=false) {
     const prefix='radiotrauma.blood.v1.';
-    this.key=prefix+'original';
+    this.key=prefix+(toyota?'toyota':'original');
     this.storage=storage;
     this.time=this.cleaned=0;
     try {
@@ -19,12 +20,12 @@ export class BloodFilm {
       // sculpture's history or other applications sharing the same origin.
       for(let i=(storage?.length??0)-1;i>=0;i--) {
         const key=storage.key(i);
-        if(key?.startsWith(prefix) && key!==this.key)storage.removeItem(key);
+        if(key?.startsWith(prefix) && key!==prefix+'original' && key!==prefix+'toyota')storage.removeItem(key);
       }
     } catch { /* Private windows can deny storage. Keep the in-memory film. */ }
     this.saved=this.time;
-    this.sources=dropSources();
-    this.channels=runs.map(([id,part,...path])=>{
+    this.sources=dropSources(toyota?toyotaOutlets:undefined);
+    this.channels=(toyota?toyotaRuns:runs).map(([id,part,...path])=>{
       const source=this.sources[id];
       return {source,part,path:new Float32Array(path),length:path.at(-1),
         start:latestHit(source,this.cleaned).cycle,paint:new Float32Array(4)};

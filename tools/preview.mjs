@@ -18,7 +18,7 @@ run(process.env.CXX||'c++','-std=c++20','-O3','tools/study.cpp','-framework','Op
 for(const [src,dest] of [['photo_2026-12-26_15-15-06.jpg','plate'],['assets/finish.png','finish']]) {
   ffmpeg('-i',src,'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','.work/'+dest+'.rgb');
 }
-run('.work/study','-6','2','0','2400x1260','.97','.002','-.424','.17','title','.work/card.rgba');
+run('.work/study','-6','2','0','2400x1260','.97','.002','-.424','title','.work/card.rgba');
 ffmpeg('-f','rawvideo','-pixel_format','rgba','-video_size','2400x1260','-i','.work/card.rgba',
   '-vf','scale=1200:630:flags=lanczos,format=yuvj444p','-frames:v','1','-q:v','2','.work/card.jpg');
 renameSync('.work/card.jpg','assets/radiotrauma-preview.jpg');

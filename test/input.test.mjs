@@ -19,18 +19,37 @@ class Target {
   }
 }
 
-test('drag, wheel, desktop shortcuts, two touches, double tap and pointer cancel',ctx=>{
+test('drag, wheel, desktop shortcuts, two touches, double tap and pointer cancel',async ctx=>{
   const targets={};
-  for(const id of ['viewer','scene','finish','play','reset','screen','drips','erase']) targets[id]=new Target();
+  for(const id of ['viewer','scene','finish','play','reset','screen','drips','erase','toyota']) targets[id]=new Target();
   globalThis.document={getElementById:id=>targets[id]};
   globalThis.window=new Target();
-  globalThis.matchMedia=()=>new Target();
+  const preference=new Target();
+  globalThis.matchMedia=()=>preference;
   ctx.mock.method(globalThis,'setTimeout',()=>0);
   const c=new Camera(true);
   let paints=0;
   const video={reviewing:false,n:0,toggle(){this.n++;}};
   let erased=0;
-  bindControls(c,()=>paints++,video,()=>erased++);
+  let swaps=0;
+  bindControls(c,()=>paints++,video,()=>erased++,async()=>{
+    targets.scene.dataset.model=++swaps%2?'toyota':'original';
+  });
+  assert.equal(c.dripping,true);
+  assert.equal(targets.drips['aria-pressed'],'true');
+  preference.emit('change',{matches:true});
+  assert.equal(c.playing,false);
+  assert.equal(c.horseMoving,true);
+  window.emit('keydown',{code:'KeyH'});
+  window.emit('keydown',{code:'KeyH',repeat:true});
+  assert.equal(c.horseMoving,false);
+  window.emit('keydown',{code:'KeyH'});
+  assert.equal(c.horseMoving,true);
+  const pausedPaints=paints;
+  for(const code of ['KeyL','BracketLeft','BracketRight'])window.emit('keydown',{code});
+  assert.equal(paints,pausedPaints);
+  assert.equal(c.dripping,true);
+  targets.drips.emit('click');
   assert.equal(c.dripping,false);
   targets.drips.emit('click');
   assert.equal(c.dripping,true);
@@ -82,6 +101,22 @@ test('drag, wheel, desktop shortcuts, two touches, double tap and pointer cancel
   assert.equal(c.dripping,true,'camera interaction never disables drops');
   window.emit('keydown',{code:'KeyD'});
   assert.equal(c.dripping,false);
+  targets.toyota.emit('click');
+  window.emit('keydown',{code:'KeyT'});
+  assert.equal(targets.toyota['aria-busy'],'true');
+  await Promise.resolve();
+  assert.equal(swaps,1);
+  assert.equal(targets.toyota['aria-pressed'],'true');
+  assert.equal(targets.toyota['aria-label'],'Вернуть RadioTrauma');
+  assert.equal(c.dripping,false);
+  window.emit('keydown',{code:'KeyH'});
+  assert.equal(c.horseMoving,true,'Toyota has no horse');
+  window.emit('keydown',{code:'KeyT',repeat:true});
+  window.emit('keydown',{code:'KeyT'});
+  await Promise.resolve();
+  assert.equal(swaps,2);
+  assert.equal(targets.toyota['aria-pressed'],'false');
+  assert.equal(targets.toyota['aria-label'],'Включить Toyota');
   assert.equal(erased,0);
   targets.erase.emit('click');
   window.emit('keydown',{code:'KeyX'});
@@ -91,6 +126,8 @@ test('drag, wheel, desktop shortcuts, two touches, double tap and pointer cancel
   assert.equal(video.n,1);
   video.reviewing=true;
   window.emit('keydown',{code:'KeyR'});
+  window.emit('keydown',{code:'KeyT'});
+  assert.equal(swaps,2);
   assert.equal(video.n,1);
   video.reviewing=false;
   pointer('down',4,230,700);

@@ -44,9 +44,10 @@ test('RadioTrauma stain footprints persist and grow through later releases',()=>
   assert.ok(film.channels.every(c=>c.count>=1));
 });
 
-for(const tier of ['fine','light'])test(tier+' traces attach only to their receiving surface',async()=>{
-  const film=new BloodFilm();
-  const bytes=readFileSync('assets/'+tier+'.bin');
+for(const folder of ['assets/','assets/toyota/'])for(const tier of ['fine','light'])
+test(folder+tier+' traces attach only to their receiving surface',async()=>{
+  const film=new BloodFilm(null,folder==='assets/toyota/');
+  const bytes=readFileSync(folder+tier+'.bin');
   const mesh=await unpack(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length));
   const {patches,indices}=stainPatches(mesh,film.channels);
   assert.ok(indices.length<mesh.indices*.12);
@@ -78,6 +79,31 @@ test('reload restores partial runs and manual cleaning is durable',()=>{
   assert.equal(new BloodFilm(storage).visible,false);
   a.update(9.1);
   assert.deepEqual(snapshot(new BloodFilm(storage)),snapshot(a));
+});
+
+test('switching and cleaning keep independent clocks, even after reloading',()=>{
+  const store=new Map();
+  const storage={
+    get length(){return store.size;},key:i=>[...store.keys()][i],
+    getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
+  };
+  const radio=new BloodFilm(storage);
+  const toyota=new BloodFilm(storage,true);
+  assert.equal(toyota.sources.length,31);
+  assert.equal(toyota.channels.length,21);
+  assert.notEqual(radio.key,toyota.key);
+  radio.update(19);
+  toyota.update(14);
+  assert.ok(toyota.channels.every(c=>c.count>0 && c.paint[2]>0));
+  assert.deepEqual(snapshot(new BloodFilm(storage,true)),snapshot(toyota));
+  toyota.clear();
+  assert.equal(new BloodFilm(storage,true).visible,false);
+  assert.deepEqual(snapshot(new BloodFilm(storage)),snapshot(radio));
+  toyota.update(6);
+  radio.clear();
+  assert.ok(new BloodFilm(storage,true).visible);
+  assert.equal(new BloodFilm(storage).visible,false);
+  assert.equal(store.size,2);
 });
 
 test('storage unavailable or corrupt does not stop the scene',()=>{

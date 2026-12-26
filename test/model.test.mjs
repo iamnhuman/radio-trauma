@@ -30,8 +30,10 @@ function topology(indices,points) {
   assert.ok(volume>0);
 }
 
-describe('RadioTrauma',()=>{
-  const glb=readFileSync('RadioTrauma.glb');
+for(const title of ['RadioTrauma','Toyota'])describe(title,()=>{
+  const toyota=title==='Toyota';
+  const folder=toyota?'assets/toyota/':'assets/';
+  const glb=readFileSync(title+'.glb');
   const length=glb.readUInt32LE(12);
   const doc=JSON.parse(glb.toString('utf8',20,20+length));
   const data=glb.subarray(28+length);
@@ -56,14 +58,16 @@ describe('RadioTrauma',()=>{
     assert.equal(glb.readUInt32LE(8),glb.length);
     assert.equal(glb.readUInt32LE(20+length),data.length);
     assert.equal(doc.buffers[0].byteLength,data.length);
-    assert.deepEqual(doc.scenes[0].nodes.map(i=>doc.nodes[i].children.length),[14,11]);
-    assert.equal(doc.meshes.length,25);
-    assert.deepEqual(viewBytes(doc.images[0].bufferView),readFileSync('photo_2026-12-26_15-15-06.jpg'));
+    assert.deepEqual(doc.scenes[0].nodes.map(i=>doc.nodes[i].children.length),toyota?[1,1]:[14,11]);
+    assert.equal(doc.meshes.length,toyota?2:25);
+    const source=toyota?folder+'plate.png':'photo_2026-12-26_15-15-06.jpg';
+    assert.equal(doc.images[0].mimeType,toyota?'image/png':'image/jpeg');
+    assert.deepEqual(viewBytes(doc.images[0].bufferView),readFileSync(source));
     const map=viewBytes(doc.images[1].bufferView);
-    assert.deepEqual(map,readFileSync('assets/finish.png'));
+    assert.deepEqual(map,readFileSync(folder+'finish.png'));
     assert.equal(map.readUInt32BE(16),2048);
     assert.equal(map.readUInt32BE(20),2048);
-    assert.equal(doc.scenes[0].name,'RadioTrauma');
+    assert.equal(doc.scenes[0].name,title);
     assert.equal(doc.images.length,2);
     assert.equal(doc.materials.length,1);
     assert.ok(doc.meshes.every(m=>m.primitives[0].material===0));
@@ -89,7 +93,7 @@ describe('RadioTrauma',()=>{
   });
 
   for(const tier of ['fine','light']) {
-    const stream=readFileSync('assets/'+tier+'.bin');
+    const stream=readFileSync(folder+tier+'.bin');
     const decoded=unpack(stream.buffer.slice(stream.byteOffset,stream.byteOffset+stream.length));
     test(tier+' mesh survives packing with no lost parts or damaged edges',async()=>{
       const {points,faces,indices}=await decoded;
@@ -98,7 +102,8 @@ describe('RadioTrauma',()=>{
       const ids=new Set();
       for(let i=0;i<points.length;i+=16) ids.add(points[i+14]);
       assert.equal(ids.size,doc.meshes.length);
-      assert.equal(indices/3,tier==='fine'?793302:284502);
+      const counts=toyota?{fine:942686,light:348940}:{fine:793302,light:284502};
+      assert.equal(indices/3,counts[tier]);
       const pos=new Int16Array(points.buffer);
       topology(new Uint32Array(faces.buffer),pos);
       if(tier==='fine') {
@@ -136,7 +141,7 @@ describe('RadioTrauma',()=>{
           }
           assert.ok(far<.95701, 'clipping angle '+yaw);
           if(i===0) {
-            const leftRight=.93533, topBottom=.90784;
+            const leftRight=toyota ? .81393 : .93533, topBottom=toyota ? .92041 : .90784;
             const expected=Math.max(leftRight*Math.min(1,h/w),topBottom*Math.min(1,w/h));
             assert.ok(Math.abs(far-expected)<.001,'unexpected front framing '+far);
           }

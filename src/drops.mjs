@@ -28,8 +28,8 @@ const randomAt=n=>{
   return v-Math.floor(v);
 };
 const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
-export function dropSources() {
-  return outlets.map(([x,y,z,bulb,gap=Infinity,nx=0,ny=1,nz=0],i)=>{
+export function dropSources(rows=outlets) {
+  return rows.map(([x,y,z,bulb,gap=Infinity,nx=0,ny=1,nz=0],i)=>{
     const norm=Math.hypot(nx,ny,nz);
     const featured=y>=600 && y<=1560 && bulb>=4;
     const period=(featured?5.45:7.4)+randomAt(i+42)*2.85;
@@ -43,7 +43,7 @@ export function dropSources() {
 
 // Use the same clock and flight equation for the transient volume and the
 // permanent film. An impact between rendered frames must still be counted.
-function release(s,cycle) {
+export function release(s,cycle) {
   const seed=cycle*67+s.id;
   const at=cycle*s.period-s.phase+2.2+.42*(randomAt(seed+7)-.5);
   const r=s.radius*(.88+.19*randomAt(seed+91));
@@ -64,12 +64,13 @@ export function latestHit(s,time) {
   return current.at<=time?current:hit(current.cycle-1);
 }
 
-// Each release can yield a bead, a satellite and a receding meniscus.
+// The attached volume lives in Strands. Only detached liquid flies here.
 // Ten floats per instance: centre, radius, height, neck, pinch, contact axis.
 export class Drops {
   constructor(sources=dropSources()) {
     this.sources=sources;
-    this.data=new Float32Array(sources.length*3*10);
+    this.data=new Float32Array(sources.length*2*10);
+    this.anchors=new Float32Array(sources.length*2*4);
   }
   count=0;
 
@@ -106,36 +107,29 @@ export class Drops {
     r*=ease((y+3900)/420);
     const retract=Math.exp(-23*t);
     const wobble=.22*Math.cos(38*t)*Math.exp(-7*t);
-    const stretch=1+wobble+.47*ease((speed+gravity*t)/2100);
+    const stretch=1+wobble+.47*ease(gravity*t/2100);
     this.bead(s.x,y,s.z,r/Math.sqrt(stretch),r*stretch,tail*retract,
       tail?retract:0);
   }
 
-  sample(time) {
+  sample(time,strands) {
     this.count=0;
     for(const s of this.sources) {
-      const {at,r,overlap,length,speed,start,seed}=release(s,Math.floor((time+s.phase)/s.period));
+      const cycle=Math.floor((time+s.phase)/s.period);
+      const current=release(s,cycle);
+      const last=time>=current.at?current:release(s,cycle-1);
+      if(strands)strands.write(s,time,last,time<current.at?current:release(s,cycle+1));
+      const {at,r,length,speed,start,seed}=last;
       const age=time-at;
-      if(age < -s.duration || age>2.58)continue;
-      if(age<0) {
-        const u=1+age/s.duration;
-        const fill=1-(1-u)**2;
-        const strain=u**5;
-        const h=r*fill*(1+.22*strain), tail=length*strain;
-        this.bead(s.x,s.y+overlap-h-tail,s.z,r*fill/Math.sqrt(1+.22*strain),h,
-          tail,ease((u-.59)/.41));
-        continue;
-      }
+      if(age>2.58)continue;
+      const first=this.count;
       // Match the velocity of the stretching liquid at pinch-off.
       this.fall(s,age,r,start,speed,length);
-      if(age<.18) {
-        const recoil=1-ease(age/.18);
-        this.bead(s.x,s.y+overlap*.4,s.z,s.bulb*.62*recoil,s.bulb*1.1*recoil);
-      }
       if(r>7 && randomAt(seed+25)>.42) {
         const small=r*(.21+.15*randomAt(seed+81))*ease(age/.04);
         this.fall(s,age,small,r*.64,speed*.42);
       }
+      if(strands && first!==this.count)strands.track(this,s,first,last);
     }
     return this.count;
   }
