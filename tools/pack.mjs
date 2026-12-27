@@ -142,7 +142,7 @@ function interchange(parts) {
     const bufferView=put(a,type==='SCALAR'?34963:34962);
     return accessors.push({bufferView,componentType,count,type,...settings})-1;
   }
-  const images=[{bufferView:put(plate),mimeType:toyota?'image/png':'image/jpeg',name:title+(toyota?' · 1920':' · 2048')},
+  const images=[{bufferView:put(plate),mimeType:toyota?'image/png':'image/jpeg',name:title+' · 2048'},
                 {bufferView:put(finish),mimeType:'image/png',name:'Finish · roughness · metal'}];
   for(const part of parts) {
     const {count:n,name,vertices:v,ao,faces}=part;

@@ -62,7 +62,12 @@ for(const title of ['RadioTrauma','Toyota'])describe(title,()=>{
     assert.equal(doc.meshes.length,toyota?2:25);
     const source=toyota?folder+'plate.png':'photo_2026-12-26_15-15-06.jpg';
     assert.equal(doc.images[0].mimeType,toyota?'image/png':'image/jpeg');
-    assert.deepEqual(viewBytes(doc.images[0].bufferView),readFileSync(source));
+    const plate=viewBytes(doc.images[0].bufferView);
+    assert.deepEqual(plate,readFileSync(source));
+    if(toyota) {
+      assert.equal(plate.readUInt32BE(16),2048);
+      assert.equal(plate.readUInt32BE(20),2048);
+    }
     const map=viewBytes(doc.images[1].bufferView);
     assert.deepEqual(map,readFileSync(folder+'finish.png'));
     assert.equal(map.readUInt32BE(16),2048);

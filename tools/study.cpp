@@ -262,9 +262,12 @@ int main(int argc,char**argv){
     const bool toyota=tier.starts_with("toyota-");
     const bool prepared=toyota||tier.starts_with("main-");
     const string base=prepared?".work/"+tier+"-":".work/";
-    const int dim=toyota?1920:2048;
-    texture(0,dim,dim,readFile(base+"plate.rgb").data());
-    texture(1,2048,2048,readFile(base+"finish.rgb").data());
+    for(int i=0;i<2;i++) {
+        const string path=base+(i?"finish.rgb":"plate.rgb");
+        const auto bytes=readFile(path);
+        if(bytes.size()!=2048*2048*3)throw runtime_error("Expected 2048 x 2048 RGB: "+path);
+        texture(i,2048,2048,bytes.data());
+    }
     GLuint scene=texture(2,w,h);
     GLuint cast=target(w,h,scene,true);
     GLuint result=target(w,h,texture(3,w,h),false);

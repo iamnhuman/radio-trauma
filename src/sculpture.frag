@@ -75,6 +75,19 @@ float diffuse(vec3 n){
     float kick=sat(dot(n,normalize(vec3(-.84,.21,.31))));
     return .45+.54*key+.22*kick+.13*sat(n.z);
 }
+// Match the red midtones of the two casts to the RadioTrauma fibres.
+// Work on the base material, before adding reflections. The lettering
+// already has warmer shadows and needs less correction than the oval.
+vec3 toyotaTissue(vec3 c,float id) {
+    float red=max(0.,c.r-c.g);
+    float tissue=smoothstep(.08,.26,red)*(1.-smoothstep(.30,.68,c.g));
+    tissue*=smoothstep(.07,.26,c.g/max(.001,c.r));
+    vec2 correction=id<.5 ? vec2(.08,.22) : vec2(.04,.08);
+    float rg=correction.x*red;
+    float gb=correction.y*max(0.,.16*red-(c.g-c.b));
+    // Reduce R-G and restore G-B while keeping the plate's luma.
+    return c+tissue*(vec3(-rg,0.,-gb)+(.2126*rg+.0722*gb));
+}
 // The source already contains wet highlights. Give tissue one soft, bounded
 // GGX lobe, broadening it where a pixel covers multiple surface orientations.
 float tissueSheen(vec3 n,vec3 eye,float moisture,float variance) {
@@ -274,11 +287,12 @@ void main() {
     color=mix(color,filigree,wall*(1.-flesh)*.56);
     if(id==13.) color=mix(color,mix(grain,wine,.42),.44*wall);
     color=mix(color,wine,pendant*(.17+.56*turnAway));
-    // The red fibres flush slightly as the section thickens. Derive the
-    // response from the registered material, sparing fat, blood and chrome.
+    // Derive tension from the registered material, sparing fat, blood
+    // and chrome. Toyota's contraction changes relief and sheen only.
     float muscle=smoothstep(.10,.32,color.r-color.g)*smoothstep(.12,.40,color.r);
     float tension=clamp(pressure*9.,-.1,1.)*muscle*(1.-chrome)*(1.-pendant);
-    color*=1.-vec3(.018,.105,.080)*tension;
+    if(uToyota)color=mix(color,toyotaTissue(color,id),1.-pendant);
+    else color*=1.-vec3(.018,.105,.080)*tension;
     // A very fine local distortion breaks the perfect mathematical line of a
     // strip light. It is bound to object space, including the reverse side.
     vec3 fine=sin(local*vec3(62,54,79)+local.zxy*33.)+

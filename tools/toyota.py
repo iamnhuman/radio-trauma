@@ -53,10 +53,10 @@ def separate(mask, measures):
 
 
 def main():
-    rgb = cv.imread(str(ROOT/'assets/toyota/plate.png'))[:,:,::-1]
+    # Keep the measured silhouette and material fields independent of
+    # fine grain in the 2048 px colour plate. Both share the same UVs.
+    rgb = cv.imread(str(ROOT/'assets/toyota/sculpt.png'))[:,:,::-1]
     assert rgb.shape == (1920,1920,3)
-    # The original PNG is used verbatim by both renderers. Only the geometry
-    # and material fields are sampled on the common 2048-unit model grid.
     brightness = rgb.max(axis=2)
     solid = (brightness > 21).astype('uint8')
     # Keep the soft red light above the crown out of the physical silhouette.
@@ -84,7 +84,9 @@ def main():
     r,g,b = grid.astype('f').transpose(2,0,1)
     tissue = smooth((blur((r-.5*(g+b))/(r+20),4.5)-.105)/.08)
     height, metal = surface_maps(grid,tissue,threads,occupied)
-    grid.tofile(WORK/'plate.rgb')
+    colour = cv.imread(str(ROOT/'assets/toyota/plate.png'))[:,:,::-1]
+    assert colour.shape == (SIZE,SIZE,3)
+    colour.tofile(WORK/'plate.rgb')
     cv.imread(str(WORK/'finish.png'))[:,:,::-1].tofile(WORK/'finish.rgb')
     records, tips = [], []
     with open(WORK/'fields.bin','wb') as out:
