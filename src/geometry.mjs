@@ -1,9 +1,14 @@
 import { MeshoptDecoder } from './vendor/meshopt_decoder.mjs';
 
+// MUS2 stores three displacement fields, each with a normal delta and
+// tension. They are elastic modes on the emblem and poses on the letters.
+export const muscleStride=36;
+
 export async function unpack(data) {
   const header = new Uint32Array(data, 0, 5);
   const [magic, vertices, indices, vb, ib] = header;
-  if (magic !== 0x31415254 || 20 + vb + ib !== data.byteLength ||
+  const end=20+vb+ib;
+  if (magic !== 0x31415254 || end > data.byteLength ||
       !vertices || vertices > 2_000_000 || !indices || indices > 12_000_000 || indices % 3) {
     throw new Error('Неверный формат 3D-модели');
   }
@@ -12,7 +17,16 @@ export async function unpack(data) {
   const faces = new Uint8Array(indices * 4);
   MeshoptDecoder.decodeVertexBuffer(points, vertices, 16, new Uint8Array(data, 20, vb));
   MeshoptDecoder.decodeIndexBuffer(faces, indices, 4, new Uint8Array(data, 20 + vb, ib));
-  return {points, faces, indices, envelope: bounds(new Int16Array(points.buffer))};
+  // The sculptor first writes a rest mesh. The muscle baker appends
+  // one independent meshopt stream, in exactly the same vertex order.
+  const muscles=new Uint8Array(vertices*muscleStride);
+  if(end<data.byteLength) {
+    const tail=new DataView(data,end);
+    if(tail.byteLength<=8 || tail.getUint32(0,true)!==0x3253554d ||
+        tail.getUint32(4,true)!==tail.byteLength-8)throw Error('Неверный формат мышц');
+    MeshoptDecoder.decodeVertexBuffer(muscles,vertices,muscleStride,new Uint8Array(data,end+8));
+  }
+  return {points,faces,muscles,indices,envelope:bounds(new Int16Array(points.buffer))};
 }
 
 // Cluster the cast in XY. Every vertex is inside one of these small boxes,

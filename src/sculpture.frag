@@ -306,6 +306,19 @@ void main() {
     float moisture=sat(.57*wet+.43*(1.-smoothstep(.212,.315,coat.g))+.09*tension);
     float highlight=smoothstep(.63,.98,plate.b);
     color*=1.-.14*highlight*travel;
+    // Relight the bent muscle relative to the undeformed surface in the
+    // same camera pose. Remove only the pale excess of an old glint as
+    // the patch turns away. The broad lobe rolls across the new contour.
+    // Both differences vanish at rest and on the rigid fittings.
+    vec3 unbent=orient(rest);
+    float skin=(1.-lower)*(1.-chrome)*(1.-pendant)*smoothstep(.14,.50,plate.r);
+    float roll=tissueSheen(surface,eye,moisture,variance)
+              -tissueSheen(unbent,eye,moisture,variance);
+    float glint=clamp(plate.b-region.b,0.,.26)*smoothstep(.36,.87,plate.b);
+    float away=sat(dot(unbent-surface,normalize(vec3(.32,1.29,1.94)))*3.8);
+    float shade=clamp(diffuse(surface)-diffuse(unbent),-.24,.24);
+    color*=1.+skin*.39*shade;
+    color+=warm*skin*(.68*roll*ao*(1.-.54*highlight)-.45*glint*away);
     float sheen=tissueSheen(n,eye,moisture,variance);
     sheen*=smoothstep(.06,.46,dot(surface,eye))*(1.-.68*highlight);
     color+=warm*sheen*ao*(1.-sat(color.r)*.73);

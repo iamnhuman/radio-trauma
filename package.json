@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "muscles": "node tools/muscles.mjs && node tools/muscles.mjs --toyota && node tools/bundle.mjs",
     "build": "node tools/bundle.mjs",
     "preview": "node tools/preview.mjs",
     "test": "node --test test/*.test.mjs",

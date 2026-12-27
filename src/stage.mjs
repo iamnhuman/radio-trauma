@@ -1,7 +1,7 @@
 import {horsePose,horseSkin} from './horse.mjs';
-import {EmblemPulse,pulseSize,pulseHeight} from './pulse.mjs';
+import {EmblemPulse,TissuePulse} from './pulse.mjs';
 import {viewFor} from './camera.mjs';
-import {unpack} from './geometry.mjs';
+import {unpack,muscleStride} from './geometry.mjs';
 import {Drops,dropMesh} from './drops.mjs';
 import {Strands,strandMesh} from './strands.mjs';
 import {stainPatches} from './stains.mjs';
@@ -245,7 +245,7 @@ export class Stage {
     this.small=small;
     this.scenes=new Map();
     this.model=program(gl,assets.modelVS,assets.modelFS,['uView','uPose','uPlate','uFinish','uDrops',
-      'uSamples','uPath[0]','uInk','uStrands','uThread','uToyota','uPulse','uHorse[0]']);
+      'uSamples','uPath[0]','uInk','uStrands','uThread','uToyota','uHeart','uLetter[0]','uHorse[0]']);
     this.film=program(gl,assets.filmVS,assets.filmFS,['uScene','uRadius']);
     gl.useProgram(this.model.object);
     gl.uniform1i(this.model.uPlate,0);
@@ -265,6 +265,8 @@ export class Stage {
 
   prepare(scene,bloodFilm) {
     const {gl,model,small}=this, {mesh,toyota}=scene;
+    const pulse=new TissuePulse(toyota);
+    const emblem=toyota?new EmblemPulse():null;
     const strands=new Strands(mesh,bloodFilm.sources,bloodFilm.channels,toyota);
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -278,18 +280,30 @@ export class Stage {
     gl.vertexAttribPointer(1,3,gl.SHORT,true,16,6);
     gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,16,12);
     for(let i=0;i<3;i++)gl.enableVertexAttribArray(i);
+    if(!toyota) {
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,horseSkin(mesh),gl.STATIC_DRAW);
+      gl.vertexAttribPointer(7,4,gl.UNSIGNED_BYTE,false,0,0);
+      gl.enableVertexAttribArray(7);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER,toyota?strands.pins:horseSkin(mesh),gl.STATIC_DRAW);
-    strands.pins=null;
-    gl.vertexAttribPointer(7,toyota?2:4,toyota?gl.SHORT:gl.UNSIGNED_BYTE,false,0,0);
-    gl.enableVertexAttribArray(7);
-    const pulse=toyota?new EmblemPulse():null;
-    const upload=toyota?motionTable(gl,gl.TEXTURE4,pulseSize,pulseHeight):
-      pose=>gl.uniform4fv(model['uHorse[0]'],pose);
-    const animate=seconds=>{
-      if(pulse && pulse.time===seconds)return pulse.data;
-      const pose=pulse?pulse.sample(seconds):horsePose(seconds);
-      upload(pose);
+    gl.bufferData(gl.ARRAY_BUFFER,mesh.muscles,gl.STATIC_DRAW);
+    for(let i=0;i<3;i++) {
+      const index=8+2*i;
+      gl.vertexAttribPointer(index,4,gl.SHORT,false,muscleStride,12*i);
+      gl.vertexAttribPointer(index+1,4,gl.BYTE,true,muscleStride,12*i+8);
+      gl.enableVertexAttribArray(index);
+      gl.enableVertexAttribArray(index+1);
+    }
+    const animate=(seconds,chrome)=>{
+      gl.uniform4fv(model['uLetter[0]'],pulse.sample(seconds));
+      if(emblem) {
+        const pose=emblem.sample(seconds,chrome);
+        gl.uniform3fv(model.uHeart,pose);
+        return pose;
+      }
+      const pose=horsePose(seconds);
+      gl.uniform4fv(model['uHorse[0]'],pose);
       return pose;
     };
     const drawStains=stainBatch(gl,model,mesh,bloodFilm,baseIndices);
@@ -304,7 +318,6 @@ export class Stage {
     this.current=scenes.get(scene);
     gl.useProgram(model.object);
     gl.uniform1i(model.uToyota,scene.toyota?1:0);
-    gl.uniform1i(model.uPulse,scene.toyota?4:0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,this.current.plate);
     gl.activeTexture(gl.TEXTURE1);
@@ -335,7 +348,7 @@ export class Stage {
     gl.useProgram(model.object);
     gl.uniform4fv(model.uView,viewFor(mesh.envelope,state,width,height));
     gl.uniform3f(model.uPose,state.yaw,state.pitch,state.chrome);
-    const pose=this.current.animate(motionTime);
+    const pose=this.current.animate(motionTime,state.chrome);
     gl.uniform1i(model.uDrops,0);
     gl.bindVertexArray(vao);
     gl.drawElements(gl.TRIANGLES,time===null?mesh.indices:fixedCount,gl.UNSIGNED_INT,0);

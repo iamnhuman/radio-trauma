@@ -100,8 +100,9 @@ struct Motion {
     ifstream input;
     vector<Patch> patches;
     GLuint ball,thread,instances,anchors,pins,coverage,profiles,nBall,nThread,frames,columns,rows;
-    vector<float> rings,offsets,lattice;
-    GLuint pulse=0,fieldWidth=0,fieldHeight=0;
+    vector<float> rings,offsets,letters;
+    float pulseGain=1.f;
+    bool withHorse;
     GLuint geometry(const vector<float>& pos,const vector<uint16_t>& tri,GLuint& pinBuffer){
         GLuint vao,buffers[2];
         glGenVertexArrays(1,&vao);
@@ -124,7 +125,7 @@ struct Motion {
         if(!input.read((char*)values,count*sizeof(T)))throw runtime_error("Motion stream");
     }
     uint32_t value(){uint32_t v;read(&v,1);return v;}
-    Motion(string path,bool toyota):input(path,ios::binary){
+    Motion(string path,bool toyota):input(path,ios::binary),withHorse(!toyota){
         vector<float> p(value());
         vector<uint16_t> tri(value());
         vector<uint32_t> faces(value());
@@ -132,18 +133,9 @@ struct Motion {
         vector<float> stalk(value());
         vector<uint16_t> stemFaces(value());
         columns=value();rows=value();
-        if(toyota) {
-            fieldWidth=value();fieldHeight=value();
-            if(fieldWidth<24 || fieldWidth>256 || fieldHeight!=fieldWidth*3/2)
-                throw runtime_error("Invalid control lattice");
-            lattice.resize(fieldWidth*fieldHeight*4);
-            glGenTextures(1,&pulse);
-            glActiveTexture(GL_TEXTURE4);
-            glBindTexture(GL_TEXTURE_2D,pulse);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,fieldWidth,fieldHeight,0,GL_RGBA,GL_FLOAT,nullptr);
-        }
+        const auto vectors=value();
+        if(vectors!=(withHorse?22:12))throw runtime_error("Invalid muscle data");
+        letters.resize(vectors*4);
         offsets.resize(rows*4);
         rings.resize(rows*columns*4);
         read(p.data(),p.size());read(tri.data(),tri.size());
@@ -174,13 +166,14 @@ struct Motion {
         glVertexAttribPointer(5,3,GL_FLOAT,GL_FALSE,40,(void*)28);
         for(int i=3;i<=5;i++){glEnableVertexAttribArray(i);glVertexAttribDivisor(i,1);}
     }
-    void pose(GLuint model) {
-        if(pulse){
-            read(lattice.data(),lattice.size());
-            glActiveTexture(GL_TEXTURE4);
-            glBindTexture(GL_TEXTURE_2D,pulse);
-            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,fieldWidth,fieldHeight,GL_RGBA,GL_FLOAT,lattice.data());
-            glUniform1i(glGetUniformLocation(model,"uPulse"),4);
+    void pose(GLuint model,float chrome) {
+        read(letters.data(),letters.size());
+        glUniform4fv(glGetUniformLocation(model,"uLetter[0]"),letters.size()/4,letters.data());
+        if(!withHorse) {
+            float weights[3];read(weights,3);
+            pulseGain=1.f-chrome;
+            for(auto& v:weights)v*=pulseGain;
+            glUniform3fv(glGetUniformLocation(model,"uHeart"),1,weights);
             return;
         }
         float v[42*4];read(v,42*4);
@@ -207,6 +200,7 @@ struct Motion {
         if(count>256)throw runtime_error("Instance count");
         read(rings.data(),rings.size());
         read(offsets.data(),offsets.size());
+        if(!withHorse)for(auto& v:offsets)v*=pulseGain;
         glBindBuffer(GL_ARRAY_BUFFER,pins);
         glBufferSubData(GL_ARRAY_BUFFER,0,16*rows,offsets.data());
         glActiveTexture(GL_TEXTURE6);
@@ -223,6 +217,7 @@ struct Motion {
         glBufferSubData(GL_ARRAY_BUFFER,0,40*count,data.data());
         glBindBuffer(GL_ARRAY_BUFFER,anchors);
         read(data.data(),4*count);
+        if(!withHorse)for(unsigned i=0;i<4*count;i++)data[i]*=pulseGain;
         glBufferSubData(GL_ARRAY_BUFFER,0,16*count,data.data());
         glDrawElementsInstanced(GL_TRIANGLES,nBall,GL_UNSIGNED_SHORT,0,count);
     }
@@ -255,7 +250,7 @@ int main(int argc,char**argv){
     for(int i=0;i<3;i++)glEnableVertexAttribArray(i);
     // An unbound vec4 defaults to (0,0,0,1), which is a nonzero skin
     // weight. Keep static reference and preview draws exactly at rest.
-    glVertexAttrib4f(7,0,0,0,0);
+    for(int i=7;i<=13;i++)glVertexAttrib4f(i,0,0,0,0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buffers[1]);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,head[2]*4,raw.data()+20+head[1]*16,GL_STATIC_DRAW);
     string resolution=argv[4];
@@ -289,11 +284,20 @@ int main(int argc,char**argv){
     bool fixed=argc>meshArg+2 && string(argv[meshArg+2])=="static";
     if(!fixed && prepared) {
         const size_t at=20+head[1]*16+head[2]*4;
-        if(head[4]!=4*head[1] || at+head[4]!=raw.size())throw runtime_error("Missing skin");
+        const size_t morph=toyota?0:4*head[1];
+        if(head[4]!=morph+36*head[1] || at+head[4]!=raw.size())throw runtime_error("Missing skin");
         GLuint skin;glGenBuffers(1,&skin);glBindBuffer(GL_ARRAY_BUFFER,skin);
         glBufferData(GL_ARRAY_BUFFER,head[4],raw.data()+at,GL_STATIC_DRAW);
-        glVertexAttribPointer(7,toyota?2:4,toyota?GL_SHORT:GL_UNSIGNED_BYTE,GL_FALSE,0,0);
-        glEnableVertexAttribArray(7);
+        if(!toyota){
+            glVertexAttribPointer(7,4,GL_UNSIGNED_BYTE,GL_FALSE,0,0);
+            glEnableVertexAttribArray(7);
+        }
+        for(int i=0;i<3;i++) {
+            glVertexAttribPointer(8+2*i,4,GL_SHORT,GL_FALSE,36,(void*)(morph+12*i));
+            glVertexAttribPointer(9+2*i,4,GL_BYTE,GL_TRUE,36,(void*)(morph+12*i+8));
+            glEnableVertexAttribArray(8+2*i);
+            glEnableVertexAttribArray(9+2*i);
+        }
         motion=make_unique<Motion>(".work/"+tier+".motion",toyota);
         glUniform1i(glGetUniformLocation(model,"uStrands"),6);
     }
@@ -305,7 +309,7 @@ int main(int argc,char**argv){
         glBindVertexArray(vao);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buffers[1]);
         glUniform1i(glGetUniformLocation(model,"uDrops"),0);
-        if(motion)motion->pose(model);
+        if(motion)motion->pose(model,stof(argv[3]));
         glDrawElements(GL_TRIANGLES,head[motion?3:2],GL_UNSIGNED_INT,nullptr);
         if(motion)motion->draw(model);
         glBindFramebuffer(GL_FRAMEBUFFER,result);

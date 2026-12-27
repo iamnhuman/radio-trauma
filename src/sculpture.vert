@@ -9,12 +9,19 @@ layout(location=4) in vec4 aProfile;
 layout(location=5) in vec3 aAxis;
 layout(location=6) in vec4 aAnchor;
 layout(location=7) in vec4 aSkin;
+layout(location=8) in vec4 aMotion;  // XYZ and one-based letter id
+layout(location=9) in vec4 aTissue;  // normal delta and local pressure
+layout(location=10) in vec4 aCurlA;  // first torsion and fibre coordinate
+layout(location=11) in vec4 aTissueA;
+layout(location=12) in vec4 aCurlB;
+layout(location=13) in vec4 aTissueB;
 uniform vec4 uHorse[42]; // three affine rows per bone
 uniform bool uDrops;
 uniform bool uThread;
 uniform bool uToyota;
 uniform highp sampler2D uStrands;
-uniform highp sampler2D uPulse;
+uniform vec3 uHeart;      // upright, sling and outer cuff
+uniform vec4 uLetter[22]; // two sets of weights per letter
 uniform vec3 uPose;       // yaw, pitch, chrome
 uniform vec4 uView;       // projected half extents, pan
 out vec3 local;
@@ -90,49 +97,15 @@ vec3 horse(vec3 p,inout vec3 n) {
     return mix(p,mapped,w.y);
 }
 
-// Quadratic B-splines keep both position and slope continuous between
-// adjacent control cells. One tap carries displacement XYZ and the change
-// in thickness. The two sides of a section therefore move differently.
-vec3 spline(float t) {
-    return vec3(.5*(1.-t)*(1.-t),.5+t*(1.-t),.5*t*t);
-}
-vec3 slope(float t) {
-    return vec3(t-1.,1.-2.*t,t);
-}
-mat3x4 pulseRow(ivec2 first) {
-    return mat3x4(texelFetch(uPulse,first,0),
-                  texelFetch(uPulse,first+ivec2(1,0),0),
-                  texelFetch(uPulse,first+ivec2(2,0),0));
-}
-vec3 pulse(vec3 p,inout vec3 n) {
-    bool hanging=aSurface.a>.5;
-    vec2 position=hanging?aSkin.xy/32768.:p.xy;
-    float size=float(textureSize(uPulse,0).x);
-    vec2 q=(position*.5+.5)*size;
-    ivec2 base=ivec2(floor(q))-1;
-    // The joined letters use the second lattice, even on the spikes that
-    // overlap the outer oval in the source projection.
-    if(aSurface.b*255.>.5)base.y+=int(size);
-    vec2 t=fract(q);
-    vec3 wx=spline(t.x), wy=spline(t.y);
-    mat3x4 a=pulseRow(base), b=pulseRow(base+ivec2(0,1)), c=pulseRow(base+ivec2(0,2));
-    mat3x4 rows=mat3x4(a*wx,b*wx,c*wx);
-    vec4 value=rows*wy;
-    float z=p.z*1024.;
-    if(!hanging) {
-        // Transform normals by the cofactor of the full deformation
-        // gradient, including shear and depth variation across the band.
-        vec3 du=slope(t.x);
-        vec4 dx=mat3x4(a*du,b*du,c*du)*wy;
-        vec4 dy=rows*slope(t.y);
-        float invPitch=size/2048.;
-        vec3 x=vec3(1.,0.,0.)+vec3(dx.xy,dx.z+z*dx.w)*invPitch;
-        vec3 y=vec3(0.,1.,0.)+vec3(dy.xy,dy.z+z*dy.w)*invPitch;
-        vec3 h=vec3(0.,0.,1.+value.w);
-        n=normalize(mat3(cross(y,h),cross(h,x),cross(x,y))*n);
-        pressure=value.w;
-    }
-    return p+vec3(value.xy,value.z+value.w*z)/1024.;
+// Both rigs use three precomputed displacement and normal fields.
+// Emblem modes are compatible elastic responses of the same volume.
+// Letter modes are alternative contractions of each individual fibre.
+vec3 muscle(vec3 p,inout vec3 n,vec3 weights) {
+    vec3 delta=mat3(aMotion.xyz,aCurlA.xyz,aCurlB.xyz)*weights;
+    vec4 response=mat3x4(aTissue,aTissueA,aTissueB)*weights;
+    n=normalize(n+response.xyz);
+    pressure=.11*response.w;
+    return p+delta/(512.*1024.);
 }
 void main() {
     pressure=0.;
@@ -146,8 +119,15 @@ void main() {
     vec3 posed=local;
     restNormal=normal;
     if(uDrops)posed+=aAnchor.xyz/1024.;
-    else if(uToyota && aSkin.w>0.)posed=pulse(local,normal);
-    else if(!uToyota && material.b*255.>13.5 && aSkin.w>0.)posed=horse(local,normal);
+    else if(uToyota && material.b*255.<.5) {
+        posed=muscle(local,normal,uHeart);
+    } else if(!uToyota && material.b*255.>13.5) {
+        if(aSkin.w>0.)posed=horse(local,normal);
+    } else if(aMotion.w>0.) {
+        int first=2*(int(aMotion.w)-1);
+        vec3 weights=mix(uLetter[first].xyz,uLetter[first+1].xyz,aCurlA.w/32767.);
+        posed=muscle(local,normal,weights*(1.-uPose.z));
+    }
     vec3 p=orient(posed);
     point=p;
     // The front is registered to the plate. Ease into perspective off-axis.

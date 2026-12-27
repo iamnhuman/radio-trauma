@@ -6,7 +6,7 @@ import {BloodFilm,stainPatches} from '../src/stains.mjs';
 import {dropMesh,Drops} from '../src/drops.mjs';
 import {strandMesh,Strands} from '../src/strands.mjs';
 import {horsePose,horseSkin} from '../src/horse.mjs';
-import {EmblemPulse,pulseSize,pulseHeight} from '../src/pulse.mjs';
+import {EmblemPulse,TissuePulse} from '../src/pulse.mjs';
 import {execFileSync} from 'node:child_process';
 
 const args=process.argv.slice(2);
@@ -24,14 +24,15 @@ const mesh=await unpack(data.buffer.slice(data.byteOffset,data.byteOffset+data.b
 fs.mkdirSync('.work',{recursive:true});
 const pending=prefix+'.'+process.pid;
 const blood=new BloodFilm(null,toyota);
+const pulse=new TissuePulse(toyota);
+const emblem=toyota?new EmblemPulse():null;
 const strands=new Strands(mesh,blood.sources,blood.channels,toyota);
-const pulse=toyota?new EmblemPulse():null;
 const shape=strandMesh();
 const info=Buffer.from(data.subarray(0,20));
 info.writeUInt32LE(strands.fixedCount,12);
-const skin=toyota?new Uint8Array(strands.pins.buffer):horseSkin(mesh);
-info.writeUInt32LE(skin.length,16);
-fs.writeFileSync(pending+'.raw',Buffer.concat([info,mesh.points,Buffer.from(strands.indices.buffer),skin]));
+const skin=toyota?new Uint8Array(0):horseSkin(mesh);
+info.writeUInt32LE(skin.length+mesh.muscles.length,16);
+fs.writeFileSync(pending+'.raw',Buffer.concat([info,mesh.points,Buffer.from(strands.indices.buffer),skin,mesh.muscles]));
 for(const [src,key] of [[toyota?folder+'plate.png':'photo_2026-12-26_15-15-06.jpg','plate'],
     [folder+'finish.png','finish']]) {
   execFileSync('ffmpeg',['-nostdin','-v','error','-y','-i',src,'-frames:v','1','-f','rawvideo',
@@ -46,7 +47,7 @@ const write=arr=>fs.writeSync(out,arr);
 const header=(...args)=>write(new Uint32Array(args));
 header(ball.positions.length,ball.indices.length,indices.length,patches.length,+frames);
 header(shape.positions.length,shape.indices.length,strands.width,strands.height);
-if(toyota)header(pulseSize,pulseHeight);
+header(pulse.data.length/4);
 write(ball.positions);
 write(ball.indices);
 write(shape.positions);
@@ -58,7 +59,8 @@ for(const {channel,offset,count} of patches) {
 }
 for(let frame=0;frame<+frames;frame++) {
   blood.update(frame===0?+time:1/(+rate));
-  strands.pose=pulse?pulse.sample(blood.time):horsePose(blood.time);
+  write(pulse.sample(blood.time));
+  strands.pose=toyota?emblem.sample(blood.time):horsePose(blood.time);
   write(strands.pose);
   for(const {channel} of patches)write(channel.paint);
   header(drops.sample(blood.time,strands));

@@ -18,4 +18,5 @@ count=$(node -p "require('./.work/parts.json').length")
 .work/bake light "$count"
 node tools/pack.mjs "$@"
 node tools/contacts.mjs "$@"
+node tools/muscles.mjs "$@"
 node tools/bundle.mjs

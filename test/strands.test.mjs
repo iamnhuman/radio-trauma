@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {unpack} from '../src/geometry.mjs';
-import {Strands,strandMesh} from '../src/strands.mjs';
+import {Strands,strandMesh,partition} from '../src/strands.mjs';
+import {attachment} from '../src/pulse.mjs';
 import {Drops,latestHit,release} from '../src/drops.mjs';
 import {BloodFilm} from '../src/stains.mjs';
 import {horseAnchor,horsePose,horseSkin} from '../src/horse.mjs';
@@ -68,13 +69,17 @@ for(const [model,toyota] of [['RadioTrauma',false],['Toyota',true]]) {
       }
     }
     assert.ok(data.every(Number.isFinite));
-    assert.equal(strands.anchors.size,toyota?31:14);
-    assert.equal(strands.hits.size,toyota?21:14);
+    assert.equal(strands.anchors.size,toyota?15:14);
+    assert.equal(strands.hits.size,toyota?8:14);
     if(toyota) {
-      assert.equal(strands.pins.byteLength,mesh.points.byteLength/4);
-      for(const i of removed) {
-        const x=strands.pins[2*i],y=strands.pins[2*i+1];
-        assert.ok(profiles.some(({root})=>Math.round(root.x*32)===x && Math.round(root.y*32)===y));
+      const motion=new Int16Array(mesh.muscles.buffer);
+      const {groups}=partition(mesh,sources);
+      for(const [i,{part,root}] of profiles.entries()) {
+        const mount=part===0?attachment(mesh,root.x,root.y,root.z):new Float32Array(9);
+        for(const v of new Set(groups[i]))for(let mode=0;mode<3;mode++)for(let a=0;a<3;a++) {
+          const shift=motion[(v/8)*18+mode*6+a]/512;
+          if(Math.abs(mount[3*mode+a]-shift)>.001)assert.fail('misaligned pendant '+i);
+        }
       }
     }
   });
